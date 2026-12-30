@@ -8,6 +8,13 @@ space at your chosen installation location. Keep your existing jailbreak/loader.
 
 Run [desktop Ship of Harkinian 9.2.3](https://github.com/HarbourMasters/Shipwright/releases/tag/9.2.3) with your own supported ROM and let it finish extraction. Close it and copy **oot.o2r**. You do not need a PS5 SDK or to build the PS5 app.
 
+**Where to find oot.o2r:** on Windows it is next to the program. On a Mac it is in a
+folder macOS hides. In Finder choose **Go → Go to Folder…** and paste:
+
+```text
+~/Library/Application Support/com.shipofharkinian.soh
+```
+
 Put them **inside the installed PPSA99620 folder**, at:
 
 ```text

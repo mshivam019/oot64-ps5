@@ -49,6 +49,29 @@ ROM region and SoH version are separate: the tested ROM revision is US v1.2;
 the extractor/port version is SoH 9.2.3. Selecting German in a JSON cannot convert
 an English-only archive into the European asset set.
 
+## Find and back up your saves
+
+Settings → General shows the **Config folder** in use. Saves, settings and
+`shipofharkinian.json` are all in that folder. There are two possibilities:
+
+| Config folder shown | Where it is over FTP |
+| --- | --- |
+| `/app0/UserData` | `UserData/` inside the installed `PPSA99620` folder, next to `eboot.bin`. |
+| `/download0` | `/mnt/sandbox/PPSA99620_000/download0/`, **only while the game is running**. |
+
+The game uses `/download0` when your loader or store mounts the app read-only.
+The PS5 keeps that storage in one file, `/user/download/PPSA99620/download0.dat`, so
+browsing the installed folder shows no saves.
+
+To back up from `/download0`: start the game, open the sandbox path above with an
+FTP client and copy everything to your computer. The number after the underscore
+can differ; pick the folder starting with `PPSA99620`. To restore, start the game,
+stay on the title screen, copy the files back, then close the game from the PS5
+home screen and start it again. Restoring this way has not been tested on a console,
+so keep your backup until you have checked the result.
+
+Deleting the game's data, or `download0.dat`, deletes these saves.
+
 ## Editing the correct JSON
 
 1. In the updated build, **Settings → General** shows the active **Config folder**.
@@ -57,8 +80,7 @@ an English-only archive into the European asset set.
    `/mnt/ext1/etaHEN/games/PPSA99620/UserData/shipofharkinian.json`.
    A file beside `eboot.bin` or under `assets/` is not the active config.
 3. If the title cannot write to `UserData`, it uses its sandbox `/download0`
-   instead. Use the title's sandbox/save-data access to find the generated file;
-   a literal `/download0` FTP path is not guaranteed to expose that sandbox.
+   instead. See [Find and back up your saves](#find-and-back-up-your-saves).
 4. Merge settings into the existing JSON. Preserve controller settings, config
    version and other fields. Do not replace the entire file with this example:
 

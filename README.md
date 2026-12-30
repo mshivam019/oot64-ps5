@@ -24,7 +24,7 @@ It contains **no game data**. You need your own legally dumped Ocarina of Time R
 - Recent console samples averaged about 58–59 FPS with OoT Reloaded HD, both at 1080p
   and at 4K. These are sampled averages, not a locked-60 guarantee across the game.
 - Draws are batched on the GPU.
-- Saves and configuration are stored in the title's data folder.
+- Saves and configuration are stored in the title's data folder ([where to find them](docs/SETTINGS.md#find-and-back-up-your-saves)).
 - SDL audio works.
 - HD texture archives load through an explicit manifest; optional PlayStation prompts
   match the default bindings (see [Mods](docs/MODS.md)).
@@ -106,7 +106,8 @@ all port-menu labels.
 
 For existing downloads or manual configuration, close the game and edit its
 **active** `shipofharkinian.json`. For writable folder titles it normally lives in
-`PPSA99620/UserData/`; the fallback is the title's `/download0` sandbox. A file
+`PPSA99620/UserData/`; the fallback is the title's `/download0` sandbox
+([how to reach it](docs/SETTINGS.md#find-and-back-up-your-saves)). A file
 beside `eboot.bin` is ignored. The correct nested setting is
 **`CVars.gSettings.Languages`**, plural, with a numeric value. Preserve the rest
 of the config and upload it to the same location.
