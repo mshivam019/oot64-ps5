@@ -132,7 +132,7 @@ def main():
     # Title metadata and launcher art.
     param = json.loads((GL_ROOT / "native-app/param.json").read_text())
     param.update(titleId=TITLE_ID, conceptId=TITLE_ID[4:], contentId=CONTENT_ID,
-                 downloadDataSize=1024)
+                 downloadDataSize=1024, contentVersion="01.002.001")
     language = param["localizedParameters"]["defaultLanguage"]
     param["localizedParameters"][language]["titleName"] = TITLE_NAME
     (out / "sce_sys/param.json").write_text(json.dumps(param, indent=2) + "\n")

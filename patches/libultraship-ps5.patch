@@ -1,5 +1,5 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index b442e5d..a2fb728 100644
+index b442e5d6..a2fb7283 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -54,6 +54,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "OpenBSD")
@@ -15,7 +15,7 @@ index b442e5d..a2fb728 100644
  endif()
 diff --git a/cmake/dependencies/ps5.cmake b/cmake/dependencies/ps5.cmake
 new file mode 100644
-index 0000000..4c05aa9
+index 00000000..4c05aa92
 --- /dev/null
 +++ b/cmake/dependencies/ps5.cmake
 @@ -0,0 +1,24 @@
@@ -44,7 +44,7 @@ index 0000000..4c05aa9
 +        stat64=stat fstat64=fstat lseek64=lseek ftruncate64=ftruncate off64_t=off_t O_LARGEFILE=0)
 +endif()
 diff --git a/include/fast/backends/gfx_opengl.h b/include/fast/backends/gfx_opengl.h
-index 9252985..c0d0a01 100644
+index 9252985a..c0d0a01a 100644
 --- a/include/fast/backends/gfx_opengl.h
 +++ b/include/fast/backends/gfx_opengl.h
 @@ -38,6 +38,14 @@ struct ShaderProgram {
@@ -72,7 +72,7 @@ index 9252985..c0d0a01 100644
  #endif
  
 diff --git a/src/fast/backends/gfx_opengl.cpp b/src/fast/backends/gfx_opengl.cpp
-index c0746d3..32f36a2 100644
+index c0746d30..32f36a26 100644
 --- a/src/fast/backends/gfx_opengl.cpp
 +++ b/src/fast/backends/gfx_opengl.cpp
 @@ -28,6 +28,15 @@
@@ -253,7 +253,7 @@ index c0746d3..32f36a2 100644
                  glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, fb.clrbufMsaa);
              }
 diff --git a/src/fast/backends/gfx_sdl2.cpp b/src/fast/backends/gfx_sdl2.cpp
-index ea13319..d7c2351 100644
+index ea133193..d7c23513 100644
 --- a/src/fast/backends/gfx_sdl2.cpp
 +++ b/src/fast/backends/gfx_sdl2.cpp
 @@ -210,6 +210,11 @@ void GfxWindowBackendSDL2::SetFullscreenImpl(bool on, bool call_callback) {
@@ -303,10 +303,19 @@ index ea13319..d7c2351 100644
          flags = flags | SDL_WINDOW_OPENGL;
      } else {
 diff --git a/src/fast/interpreter.cpp b/src/fast/interpreter.cpp
-index 73a2933..e83e30d 100644
+index 73a29336..c7a12d02 100644
 --- a/src/fast/interpreter.cpp
 +++ b/src/fast/interpreter.cpp
-@@ -4346,7 +4346,13 @@ void Interpreter::StartFrame() {
+@@ -4256,7 +4256,7 @@ void Interpreter::Init(class GfxWindowBackend* wapi, class GfxRenderingAPI* rapi
+     mRapi->UpdateFramebufferParameters(0, width, height, 1, false, true, true, true);
+     mCurDimensions.internal_mul =
+         Ship::Context::GetInstance()->GetConsoleVariables()->GetFloat(CVAR_INTERNAL_RESOLUTION, 1);
+-    mMsaaLevel = Ship::Context::GetInstance()->GetConsoleVariables()->GetInteger(CVAR_MSAA_VALUE, 1);
++    SetMsaaLevel(Ship::Context::GetInstance()->GetConsoleVariables()->GetInteger(CVAR_MSAA_VALUE, 1));
+ 
+     mCurDimensions.width = width;
+     mCurDimensions.height = height;
+@@ -4346,11 +4346,18 @@ void Interpreter::StartFrame() {
  
      mPrvDimensions = mCurDimensions;
      mPrevNativeDimensions = mNativeDimensions;
@@ -320,8 +329,15 @@ index 73a2933..e83e30d 100644
 +    if (forceRenderToFb || !ViewportMatchesRendererResolution() || mMsaaLevel > 1) {
          mRendersToFb = true;
          if (!ViewportMatchesRendererResolution()) {
-             mRapi->UpdateFramebufferParameters(mGameFb, mCurDimensions.width, mCurDimensions.height, mMsaaLevel, true,
-@@ -4390,7 +4396,12 @@ void Interpreter::RunGuiOnly() {
+-            mRapi->UpdateFramebufferParameters(mGameFb, mCurDimensions.width, mCurDimensions.height, mMsaaLevel, true,
+-                                               true, true, true);
++            // PS5's DrawGame expects the same orientation as the window-sized target below.
++            mRapi->UpdateFramebufferParameters(mGameFb, mCurDimensions.width, mCurDimensions.height, mMsaaLevel,
++                                               !forceRenderToFb, true, true, true);
+         } else {
+             // MSAA framebuffer needs to be resolved to an equally sized target when complete, which must therefore
+             // match the window size
+@@ -4390,7 +4397,12 @@ void Interpreter::RunGuiOnly() {
  
      if (mRendersToFb) {
          mRapi->StartDrawToFramebuffer(0, 1);
@@ -334,7 +350,7 @@ index 73a2933..e83e30d 100644
          if (mMsaaLevel > 1) {
              if (!ViewportMatchesRendererResolution()) {
                  mRapi->ResolveMSAAColorBuffer(mGameFbMsaaResolved, mGameFb);
-@@ -4455,7 +4466,12 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
+@@ -4455,7 +4467,12 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
  
      if (mRendersToFb) {
          mRapi->StartDrawToFramebuffer(0, 1);
@@ -347,8 +363,19 @@ index 73a2933..e83e30d 100644
          if (mMsaaLevel > 1) {
              if (!ViewportMatchesRendererResolution()) {
                  mRapi->ResolveMSAAColorBuffer(mGameFbMsaaResolved, mGameFb);
+@@ -4655,6 +4672,10 @@ void Interpreter::SetResolutionMultiplier(float multiplier) {
+ }
+ 
+ void Interpreter::SetMsaaLevel(uint32_t level) {
++#ifdef __PROSPERO__
++    // The PS5 driver crashes on multisampled targets. Ignore a value saved by an earlier build.
++    level = 1;
++#endif
+     mMsaaLevel = level;
+ }
+ 
 diff --git a/src/ship/Context.cpp b/src/ship/Context.cpp
-index 88ab182..a4f712b 100644
+index 88ab1826..a4f712bd 100644
 --- a/src/ship/Context.cpp
 +++ b/src/ship/Context.cpp
 @@ -17,6 +17,11 @@

@@ -147,7 +147,7 @@ index 12354dce4..027d0bfe8 100644
      auto initData = std::make_shared<Ship::ResourceInitData>();
      initData->Format = RESOURCE_FORMAT_BINARY;
 diff --git a/soh/soh/Enhancements/mod_menu.cpp b/soh/soh/Enhancements/mod_menu.cpp
-index ff9a459..9eb8bf5 100644
+index ff9a459ba..9eb8bf59b 100644
 --- a/soh/soh/Enhancements/mod_menu.cpp
 +++ b/soh/soh/Enhancements/mod_menu.cpp
 @@ -1,5 +1,8 @@
@@ -292,7 +292,7 @@ index ff9a459..9eb8bf5 100644
          .RaceDisable(false)
          .Options(UIWidgets::CheckboxOptions({ { .disabledTooltip = "Temporarily disabled while editing mods list." } })
 diff --git a/soh/soh/OTRGlobals.cpp b/soh/soh/OTRGlobals.cpp
-index 39f04dd..0729849 100644
+index 39f04ddbb..0729849c3 100644
 --- a/soh/soh/OTRGlobals.cpp
 +++ b/soh/soh/OTRGlobals.cpp
 @@ -7,6 +7,10 @@
@@ -512,6 +512,7 @@ index de81705cb..93e4584ed 100644
  #include <stdlib.h>
 diff --git a/soh/soh/PS5FramePacer.h b/soh/soh/PS5FramePacer.h
 new file mode 100644
+index 000000000..29570fa21
 --- /dev/null
 +++ b/soh/soh/PS5FramePacer.h
 @@ -0,0 +1,33 @@
@@ -549,7 +550,7 @@ new file mode 100644
 +    int mTargetFps = 0;
 +};
 diff --git a/soh/soh/SohGui/SohMenuSettings.cpp b/soh/soh/SohGui/SohMenuSettings.cpp
-index b806da5..f37a047 100644
+index b806da560..1e67e8789 100644
 --- a/soh/soh/SohGui/SohMenuSettings.cpp
 +++ b/soh/soh/SohGui/SohMenuSettings.cpp
 @@ -128,6 +128,10 @@ void SohMenu::AddMenuSettings() {
@@ -575,6 +576,15 @@ index b806da5..f37a047 100644
          .CVar(CVAR_SETTING("ImGuiScale"))
          .RaceDisable(false)
          .Options(ComboboxOptions()
+@@ -356,7 +364,7 @@ void SohMenu::AddMenuSettings() {
+                 .IsPercentage()
+                 .Min(0.5f)
+                 .Max(2.0f));
+-#ifndef __WIIU__
++#if !defined(__WIIU__) && !defined(__PROSPERO__) // crashes the PS5 driver
+     AddWidget(path, "Anti-aliasing (MSAA)", WIDGET_CVAR_SLIDER_INT)
+         .CVar(CVAR_MSAA_VALUE)
+         .RaceDisable(false)
 @@ -372,6 +380,9 @@ void SohMenu::AddMenuSettings() {
                  .Max(8)
                  .DefaultValue(1));
@@ -594,7 +604,7 @@ index b806da5..f37a047 100644
      AddWidget(path, "Enable Vsync", WIDGET_CVAR_CHECKBOX)
          .CVar(CVAR_VSYNC_ENABLED)
 diff --git a/soh/soh/OTRGlobals.h b/soh/soh/OTRGlobals.h
-index 424105f..36a514c 100644
+index 424105f8c..36a514ce9 100644
 --- a/soh/soh/OTRGlobals.h
 +++ b/soh/soh/OTRGlobals.h
 @@ -37,7 +37,9 @@ extern std::unordered_map<std::string, ExtensionEntry> ExtensionCache;
@@ -609,7 +619,7 @@ index 424105f..36a514c 100644
  #else
  const uint32_t defaultImGuiScale = 1;
 diff --git a/soh/soh/SohGui/Menu.cpp b/soh/soh/SohGui/Menu.cpp
-index 0147d75..99cc2c8 100644
+index 0147d75ab..99cc2c8b0 100644
 --- a/soh/soh/SohGui/Menu.cpp
 +++ b/soh/soh/SohGui/Menu.cpp
 @@ -141,6 +141,33 @@ void Menu::UpdateElement() {
@@ -859,6 +869,7 @@ index 0147d75..99cc2c8 100644
      }
 diff --git a/soh/soh/Enhancements/controls/PS5CameraProfile.h b/soh/soh/Enhancements/controls/PS5CameraProfile.h
 new file mode 100644
+index 000000000..3d5ec1a90
 --- /dev/null
 +++ b/soh/soh/Enhancements/controls/PS5CameraProfile.h
 @@ -0,0 +1,138 @@

@@ -72,6 +72,16 @@ so keep your backup until you have checked the result.
 
 Deleting the game's data, or `download0.dat`, deletes these saves.
 
+## Anti-aliasing and internal resolution
+
+**Anti-aliasing (MSAA) is not available on PS5.** The graphics driver crashes on it,
+so the option is hidden and a value saved by an older version is ignored. If an
+older version crashes at every start after you changed it, update the app: your
+save is still there, and you don't need to delete anything.
+
+**Internal Resolution** changes the size the game is drawn at. A lower value can
+raise the frame rate; the menu and output resolution stay the same.
+
 ## Editing the correct JSON
 
 1. In the updated build, **Settings → General** shows the active **Config folder**.
