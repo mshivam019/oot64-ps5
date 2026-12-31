@@ -292,7 +292,7 @@ index ff9a459ba..9eb8bf59b 100644
          .RaceDisable(false)
          .Options(UIWidgets::CheckboxOptions({ { .disabledTooltip = "Temporarily disabled while editing mods list." } })
 diff --git a/soh/soh/OTRGlobals.cpp b/soh/soh/OTRGlobals.cpp
-index 39f04ddbb..0729849c3 100644
+index 39f04ddbb..1479b25a8 100644
 --- a/soh/soh/OTRGlobals.cpp
 +++ b/soh/soh/OTRGlobals.cpp
 @@ -7,6 +7,10 @@
@@ -306,7 +306,7 @@ index 39f04ddbb..0729849c3 100644
  
  #include "ResourceManagerHelpers.h"
  #include <fast/Fast3dWindow.h>
-@@ -278,6 +282,15 @@ OTRGlobals::OTRGlobals() {
+@@ -278,6 +282,19 @@ OTRGlobals::OTRGlobals() {
  
      context->InitConfiguration();
      context->InitConsoleVariables();
@@ -314,6 +314,10 @@ index 39f04ddbb..0729849c3 100644
 +    // PS5 has one interpolation mode; saved desktop/older settings cannot lower it.
 +    CVarSetInteger(CVAR_SETTING("InterpolationFPS"), 60);
 +    CVarSetInteger(CVAR_SETTING("MatchRefreshRate"), 0);
++    // Older versions read a saved 0.5 back as 0, which drew the game at 1x1 pixels.
++    if (CVarGetFloat(CVAR_INTERNAL_RESOLUTION, 1.0f) < 0.5f) {
++        CVarSetFloat(CVAR_INTERNAL_RESOLUTION, 1.0f);
++    }
 +    // Let controller users reach the port menu without first needing a keyboard.
 +    if (context->GetConsoleVariables()->Get(CVAR_IMGUI_CONTROLLER_NAV) == nullptr) {
 +        CVarSetInteger(CVAR_IMGUI_CONTROLLER_NAV, 1);
@@ -322,7 +326,7 @@ index 39f04ddbb..0729849c3 100644
  
      auto controlDeck = std::make_shared<LUS::ControlDeck>(std::vector<CONTROLLERBUTTONS_T>({
          BTN_CUSTOM_MODIFIER1,
-@@ -322,7 +335,11 @@ OTRGlobals::OTRGlobals() {
+@@ -322,7 +339,11 @@ OTRGlobals::OTRGlobals() {
      }
  
      previousImGuiScaleIndex = -1;
@@ -334,7 +338,7 @@ index 39f04ddbb..0729849c3 100644
      ScaleImGui();
  }
  
-@@ -430,7 +447,12 @@ void OTRGlobals::RunExtract(int argc, char* argv[]) {
+@@ -430,7 +451,12 @@ void OTRGlobals::RunExtract(int argc, char* argv[]) {
      OSFatal();
  #endif
  
@@ -347,7 +351,7 @@ index 39f04ddbb..0729849c3 100644
          SohGui::RegisterPopup("Extractor assets not found",
                                "No O2R files found. Missing 'assets/' folder needed to generate OTR file.\nPlease "
                                "re-extract them from the download or.\n\nExiting...",
-@@ -459,7 +481,7 @@ void OTRGlobals::RunExtract(int argc, char* argv[]) {
+@@ -459,7 +485,7 @@ void OTRGlobals::RunExtract(int argc, char* argv[]) {
                  if (sohArchiveVersionMatch) {
  #ifdef _WIN32
                      extractStep = ES_WINDOWS;
@@ -356,7 +360,7 @@ index 39f04ddbb..0729849c3 100644
                      extractStep = ES_VERIFY;
  #else
                      extractStep = args.empty() ? ES_EXTRACT : ES_EXTRACT_ARGS;
-@@ -953,6 +975,11 @@ void OTRGlobals::ScaleImGui() {
+@@ -953,6 +979,11 @@ void OTRGlobals::ScaleImGui() {
      }
  
      float scale = imguiScaleOptionToValue[imGuiScaleIndex];
@@ -368,7 +372,7 @@ index 39f04ddbb..0729849c3 100644
      float newScale = scale / previousImGuiScale;
      ImGui::GetStyle().ScaleAllSizes(newScale);
      ImGui::GetIO().FontGlobalScale = scale;
-@@ -988,6 +1015,9 @@ bool OTRGlobals::HasOriginal() {
+@@ -988,6 +1019,9 @@ bool OTRGlobals::HasOriginal() {
  }
  
  uint32_t OTRGlobals::GetInterpolationFPS() {
@@ -378,7 +382,7 @@ index 39f04ddbb..0729849c3 100644
      if (CVarGetInteger(CVAR_SETTING("MatchRefreshRate"), 0)) {
          return Ship::Context::GetInstance()->GetWindow()->GetCurrentRefreshRate();
      } else if (CVarGetInteger(CVAR_VSYNC_ENABLED, 1) ||
-@@ -996,6 +1026,7 @@ uint32_t OTRGlobals::GetInterpolationFPS() {
+@@ -996,6 +1030,7 @@ uint32_t OTRGlobals::GetInterpolationFPS() {
                                    CVarGetInteger(CVAR_SETTING("InterpolationFPS"), 20));
      }
      return CVarGetInteger(CVAR_SETTING("InterpolationFPS"), 20);
@@ -386,7 +390,7 @@ index 39f04ddbb..0729849c3 100644
  }
  
  extern "C" void OTRMessage_Init();
-@@ -1601,6 +1632,9 @@ extern "C" uint64_t GetUnixTimestamp() {
+@@ -1601,6 +1636,9 @@ extern "C" uint64_t GetUnixTimestamp() {
  }
  
  extern "C" void Graph_StartFrame() {
@@ -396,7 +400,7 @@ index 39f04ddbb..0729849c3 100644
  #ifndef __WIIU__
      using Ship::KbScancode;
      int32_t dwScancode = OTRGlobals::Instance->context->GetWindow()->GetLastScancode();
-@@ -1701,7 +1735,7 @@ extern "C" void Graph_StartFrame() {
+@@ -1701,7 +1739,7 @@ extern "C" void Graph_StartFrame() {
  #endif
  }
  
@@ -405,7 +409,7 @@ index 39f04ddbb..0729849c3 100644
      auto wnd = std::dynamic_pointer_cast<Fast::Fast3dWindow>(OTRGlobals::Instance->context->GetWindow());
  
      if (wnd == nullptr) {
-@@ -1717,7 +1751,33 @@ void RunCommands(Gfx* Commands, const std::vector<std::unordered_map<Mtx*, MtxF>
+@@ -1717,7 +1755,33 @@ void RunCommands(Gfx* Commands, const std::vector<std::unordered_map<Mtx*, MtxF>
      UIWidgets::Colors themeColor =
          static_cast<UIWidgets::Colors>(CVarGetInteger(CVAR_SETTING("Menu.Theme"), UIWidgets::Colors::LightBlue));
      ImGui::PushStyleColor(ImGuiCol_TitleBgActive, UIWidgets::ColorValues.at(themeColor));
@@ -440,7 +444,7 @@ index 39f04ddbb..0729849c3 100644
          wnd->DrawAndRunGraphicsCommands(Commands, m);
          intp->mInterpolationIndex++;
      }
-@@ -1732,7 +1792,7 @@ extern "C" void Graph_ProcessGfxCommands(Gfx* commands) {
+@@ -1732,7 +1796,7 @@ extern "C" void Graph_ProcessGfxCommands(Gfx* commands) {
      }
  
      audio.cv_to_thread.notify_one();
@@ -449,7 +453,7 @@ index 39f04ddbb..0729849c3 100644
      int target_fps = OTRGlobals::Instance->GetInterpolationFPS();
      static int last_fps;
      static int last_update_rate;
-@@ -1754,11 +1814,7 @@ extern "C" void Graph_ProcessGfxCommands(Gfx* commands) {
+@@ -1754,11 +1818,7 @@ extern "C" void Graph_ProcessGfxCommands(Gfx* commands) {
  
      while (time + original_fps <= next_original_frame) {
          time += original_fps;
@@ -462,7 +466,7 @@ index 39f04ddbb..0729849c3 100644
      }
  
      time -= fps;
-@@ -1769,11 +1825,11 @@ extern "C" void Graph_ProcessGfxCommands(Gfx* commands) {
+@@ -1769,11 +1829,11 @@ extern "C" void Graph_ProcessGfxCommands(Gfx* commands) {
  
      // When the gfx debugger is active, only run with the final mtx
      if (GfxDebuggerIsDebugging()) {

@@ -157,7 +157,7 @@ def main():
                  'test -f "$root/runtime/libc.prx"')
     replace_once(script, "--eh-frame-hdr \\",
                  "--eh-frame-hdr --error-limit=0 --wrap=malloc --wrap=calloc --wrap=realloc --wrap=free "
-                 "--wrap=posix_memalign --wrap=malloc_usable_size \\")
+                 "--wrap=posix_memalign --wrap=malloc_usable_size --wrap=localeconv \\")
 
     for name in ("libSceAgc.so", "libSceAgcDriver.so"):
         shutil.copy2(GL_PREFIX / "lib" / name, sdk / "target/lib" / name)
