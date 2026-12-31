@@ -370,7 +370,39 @@
     if (!PS5_ENABLE_TEXTURE_MIPMAP_CANDIDATE || !resource ||
         format != resource->base.format ||
         base_level >= last_level || last_level > resource->base.last_level ||
-@@ -9453,6 +9530,7 @@
+@@ -8506,6 +8583,7 @@
+                             ((const uint32_t *)indices)[index];
+ }
+ 
++#ifdef PS5_DRAW_PROFILE
+ static void
+ ps5_log_indices(const void *indices, unsigned index_size, unsigned count,
+                 unsigned limit)
+@@ -8517,6 +8595,7 @@
+              ps5_index_value(indices, index_size, i));
+    printf("%s\n", logged < count ? ",..." : "");
+ }
++#endif
+ 
+ static unsigned
+ ps5_streamout_vertices_per_primitive(enum mesa_prim primitive)
+@@ -9136,6 +9215,7 @@
+       }
+       index_offset = (size_t)offset;
+       indices = (const uint8_t *)index_resource->data + index_offset;
++#ifdef PS5_DRAW_PROFILE
+       if (info->was_line_loop) {
+          printf("[ps5-gallium] lowered-line-loop mode=%u count=%u start=%u offset=%zu base=%p selected=%p indices=",
+                 info->mode, draws[0].count, draws[0].start, index_offset,
+@@ -9166,6 +9246,7 @@
+                 index_offset, index_resource->data, indices);
+          ps5_log_indices(indices, info->index_size, draws[0].count, 16);
+       }
++#endif
+       for (unsigned i = 0; i < draws[0].count; ++i) {
+          unsigned index = ps5_index_value(indices, info->index_size, i);
+          uint32_t effective;
+@@ -9453,6 +9534,7 @@
     if (input_metadata->vertex_buffer_table_valid) {
        uint32_t binding_mask = 0;
        uint32_t binding_records[PIPE_MAX_ATTRIBS] = {0};
@@ -378,7 +410,7 @@
        unsigned descriptor_index = 0;
        unsigned element_index;
        unsigned binding;
-@@ -9516,8 +9594,11 @@
+@@ -9516,8 +9598,11 @@
              return;
           }
           binding_records[element->vertex_buffer_index] =
@@ -392,7 +424,7 @@
           binding_mask |= BITFIELD_BIT(element->vertex_buffer_index);
        }
        descriptor_address = (uintptr_t)descriptor_resource->data;
-@@ -9567,7 +9648,7 @@
+@@ -9567,7 +9652,7 @@
              context->last_draw_status = -9;
              return;
           }
@@ -401,7 +433,7 @@
           descriptor_index++;
        }
        input_user_data[input_metadata->vertex_buffer_table_user_data_dword] =
-@@ -10020,8 +10101,14 @@
+@@ -10020,8 +10105,14 @@
           context->last_draw_status = -29;
           return;
        }
@@ -417,7 +449,7 @@
        if (packed) {
           if (!ps5_agc_gate2_set_depth_stencil_buffer ||
               !depth->stencil_data ||
-@@ -10030,9 +10117,12 @@
+@@ -10030,9 +10121,12 @@
              context->last_draw_status = -17;
              return;
           }
@@ -431,7 +463,7 @@
  #ifdef AGC_RUNTIME_DIAGNOSTICS
           printf("[ps5-gallium] stencil-state format=%u depth=%p/%zu stencil=%p/%zu control=%08x refmask=%08x refmask-bf=%08x\n",
                  depth->base.format, depth_data, depth_allocation,
-@@ -10140,7 +10230,15 @@
+@@ -10140,7 +10234,15 @@
     }
     /* Temporary Gate 5 bring-up: the runner still owns the target and command
      * submission, but now consumes packages compiled by Gallium state. */
@@ -447,7 +479,7 @@
     if (context->last_draw_status == 0) {
        for (unsigned i = 0; i < context->framebuffer.nr_cbufs; ++i) {
           const struct pipe_surface *surface = &context->framebuffer.cbufs[i];
-@@ -10419,10 +10517,14 @@
+@@ -10419,10 +10521,14 @@
     const struct ps5_resource *depth =
        (const struct ps5_resource *)context->framebuffer.zsbuf.texture;
     const struct pipe_depth_stencil_alpha_state *dsa = context->depth_stencil_alpha;
@@ -463,7 +495,7 @@
            info->mode == MESA_PRIM_TRIANGLE_FAN && num_draws == 1 &&
            !info->index_size && info->instance_count == 1 && !info->start_instance &&
            draws[0].start == 0 && draws[0].count == 4)) || !info->instance_count ||
-@@ -10435,7 +10537,7 @@
+@@ -10435,7 +10541,7 @@
         context->stream_output_target_count || context->render_condition_query ||
         context->active_occlusion_query || ps5_any_primitive_query(context) ||
         !context->framebuffer_valid ||
@@ -472,7 +504,7 @@
         (depth && (depth->depth_staging_size || !dsa ||
                    dsa->stencil[0].enabled || dsa->stencil[1].enabled ||
                    depth->base.target != PIPE_TEXTURE_2D ||
-@@ -10446,12 +10548,13 @@
+@@ -10446,12 +10552,13 @@
                    context->framebuffer.zsbuf.level ||
                    context->framebuffer.zsbuf.first_layer ||
                    context->framebuffer.zsbuf.last_layer)) ||
@@ -492,7 +524,7 @@
         context->vertex_buffer_count > PIPE_MAX_ATTRIBS)
        return false;
     for (unsigned i = 0; i < context->vertex_buffer_count; ++i)
-@@ -10487,15 +10590,53 @@
+@@ -10487,15 +10594,53 @@
                             struct pipe_resource *const saved[3],
                             struct pipe_resource *storage[3])
  {
@@ -548,7 +580,7 @@
     }
     return true;
  }
-@@ -10604,6 +10745,20 @@
+@@ -10604,6 +10749,20 @@
  #ifdef PS5_DEFERRED_DRAW_BATCH
  /* Reuse the synchronous runtime queue: nothing is submitted until drain, and
   * drain waits for every marker before releasing any per-draw allocation. */
@@ -569,7 +601,7 @@
  static struct {
     struct ps5_context *owner;
     unsigned count;
-@@ -10644,12 +10799,18 @@
+@@ -10644,12 +10803,18 @@
        fflush(stderr);
        _Exit(EXIT_FAILURE);
     }
@@ -590,7 +622,7 @@
     }
     memset(&ps5_deferred, 0, sizeof(ps5_deferred));
  }
-@@ -10693,6 +10854,15 @@
+@@ -10693,6 +10858,15 @@
     const struct ps5_resource *buffer = (const struct ps5_resource *)base;
     simple_mtx_lock(&ps5_deferred_mutex);
     if (ps5_deferred.owner) {
@@ -606,7 +638,7 @@
        /* ponytail: whole allocations, bounded by the batch capacity. Range tracking only
         * if conservative alias/arena overlap becomes a measured bottleneck. */
        bool hazard = !base || base->target != PIPE_BUFFER;
-@@ -10725,7 +10895,7 @@
+@@ -10725,7 +10899,7 @@
     if (ps5_deferred.owner && ps5_deferred.owner != context)
        ps5_draw_batch_flush_locked();
     if (!ps5_agc_gate2_batch_begin || !ps5_agc_gate2_batch_end || num_draws != 1 ||
@@ -615,7 +647,7 @@
         !ps5_multidraw_eligible(context, info, indirect, draws, num_draws)) {
        ps5_draw_batch_flush_locked();
        goto out;
-@@ -10735,10 +10905,17 @@
+@@ -10735,10 +10909,17 @@
        handled = true;
        goto out;
     }
@@ -633,7 +665,7 @@
     if (!ps5_deferred.owner) {
        if (ps5_agc_gate2_batch_begin() != 0) {
           context->last_draw_status = -30;
-@@ -10754,6 +10931,10 @@
+@@ -10754,6 +10935,10 @@
     }
     ps5_deferred.slots[slot].retained_count = ps5_batch_retain_resources(
        context, info, ps5_deferred.slots[slot].retained);
@@ -644,7 +676,7 @@
     context->vertex_descriptor_table = ps5_deferred.slots[slot].storage[0];
     context->descriptor_storage[0] = ps5_deferred.slots[slot].storage[1];
     context->descriptor_storage[1] = ps5_deferred.slots[slot].storage[2];
-@@ -11354,7 +11535,7 @@
+@@ -11354,7 +11539,7 @@
     util_format_unpack_rgba(surface->format, quantized.ui, packed, 1);
     /* Only this validated color operation may defer its internal fan. The
      * caller has already completed any CPU depth/stencil part of a mixed clear. */
@@ -653,7 +685,7 @@
                                    surface->format == PIPE_FORMAT_R8G8B8A8_UNORM;
     if (scissor_state) {
        struct pipe_surface selected = *surface;
-@@ -11364,7 +11545,7 @@
+@@ -11364,7 +11549,7 @@
        util_blitter_clear(blitter, context->framebuffer.width, context->framebuffer.height,
                           1, PIPE_CLEAR_COLOR0, &quantized, 0, 0, false);
     }
@@ -662,7 +694,7 @@
     context->viewport_valid = viewport_valid;
     context->framebuffer_valid = framebuffer_valid;
     context->queries_enabled = queries_enabled;
-@@ -11383,12 +11564,18 @@
+@@ -11383,12 +11568,18 @@
                              const struct pipe_scissor_state *scissor_state,
                              double depth, unsigned stencil)
  {
@@ -684,7 +716,7 @@
         ((buffers & PIPE_CLEAR_STENCIL) && stencil_clear_mask != 0xff) ||
         ((buffers & PIPE_CLEAR_DEPTH) && !(depth >= 0.0 && depth <= 1.0)) ||
         context->render_condition_query || context->stream_output_target_count ||
-@@ -11445,8 +11632,12 @@
+@@ -11445,8 +11636,12 @@
     util_blitter_save_viewport(blitter, &context->viewport[0]);
     util_blitter_save_sample_mask(blitter, context->sample_mask, 1);
     util_blitter_save_framebuffer(blitter, &context->framebuffer);
@@ -697,7 +729,7 @@
     context->viewport_valid = viewport_valid;
     context->framebuffer_valid = framebuffer_valid;
     context->queries_enabled = queries_enabled;
-@@ -11458,6 +11649,26 @@
+@@ -11458,6 +11653,26 @@
     return true; /* Handled even on failure: never replay an attempted GPU operation. */
  }
  
@@ -724,7 +756,7 @@
  static bool
  ps5_clear_depth_stencil(struct ps5_context *context, unsigned buffers,
                           uint8_t stencil_clear_mask,
-@@ -11583,8 +11794,8 @@
+@@ -11583,8 +11798,8 @@
           uint8_t *layer_data = resource->data + layer * depth_layer_size;
  
           if (!scissor_state) {
@@ -735,7 +767,7 @@
           } else {
              unsigned min_x, min_y, max_x, max_y;
  
-@@ -11674,7 +11885,10 @@
+@@ -11674,7 +11889,10 @@
     struct ps5_context *context = (struct ps5_context *)base;
     struct ps5_resource *resource;
  
@@ -747,7 +779,7 @@
     resource = context && context->framebuffer.zsbuf.texture
                   ? (struct ps5_resource *)context->framebuffer.zsbuf.texture
                   : NULL;
-@@ -11688,9 +11902,14 @@
+@@ -11688,9 +11906,14 @@
                                        scissor_state, depth, stencil)) {
           if (context->last_draw_status != 0)
              return;
@@ -765,7 +797,7 @@
        buffers &= ~depth_buffers;
     }
     if (!buffers)
-@@ -11700,6 +11919,10 @@
+@@ -11700,6 +11923,10 @@
        if (!buffers || context->last_draw_status != 0)
           return;
     }
@@ -776,7 +808,7 @@
     if (PS5_ENABLE_MSAA4_CANDIDATE && context &&
         context->framebuffer_valid &&
         ps5_clear_msaa4_color(context, buffers, color_clear_mask,
-@@ -14162,8 +14385,10 @@
+@@ -14162,8 +14389,10 @@
  ps5_bind_gs_state(struct pipe_context *base, void *state)
  {
     ((struct ps5_context *)base)->gs = state;
@@ -787,7 +819,7 @@
  }
  
  static void
-@@ -14964,6 +15189,11 @@
+@@ -14964,6 +15193,11 @@
     unsigned index;
  
     ps5_draw_batch_drain();
@@ -901,10 +933,9 @@
          if (complete)
              break;
 -        sceKernelUsleep(UINT32_C(1000));
--    }
--    result |= waits == 2000;
 +        sceKernelUsleep(UINT32_C(20));
-+    }
+     }
+-    result |= waits == 2000;
 +    result |= waits == 100000;
      BATCH_PROFILE_MARK(3);
 +#ifndef PS5_DRAW_PROFILE
@@ -1135,7 +1166,7 @@
          goto receipt;
      if (runtime_hs_package) {
          uintptr_t factor = (uintptr_t)(memory + WORK_BYTES +
-@@ -2808,9 +3032,21 @@
+@@ -2808,10 +3032,22 @@
              goto receipt;
      }
      failure_phase = "shaders";
@@ -1148,15 +1179,16 @@
      memset(memory, 0, work_bytes);
  #ifdef AGC_RUNTIME_PACKAGES
      completion_marker = (volatile uint32_t *)(memory + 0x6ff0);
-+#endif
+ #endif
 +#if defined(AGC_RUNTIME_PACKAGES) && defined(PS5_NATIVE_TITLE_RUNTIME)
 +    if (shader_cached) {
 +        hull_rc = vertex_rc = pixel_rc = 0;
 +        goto shaders_ready;
 +    }
- #endif
++#endif
      memcpy(memory + vs_header_at, vs_header, vs_header_size);
      memcpy(memory + vs_code_at, vs_code, vs_code_size);
+     memcpy(memory + ps_header_at, ps_header, ps_header_size);
 @@ -2842,6 +3078,14 @@
      if (hull_rc == 0 && vertex_rc == 0)
          pixel_rc = agc.create_shader(&pixel, memory + ps_header_at,
@@ -1172,12 +1204,10 @@
      if (pixel_rc == 0)
          link_rc = agc.link_shaders(memory + 0x5000, memory + 0x6000, NULL,
                                     vertex, pixel,
-@@ -2864,6 +3108,21 @@
-          * Clear the parameter-export offset and set PT_SPRITE_TEX. */
-         input[attribute].value = (input[attribute].value & ~UINT32_C(0x3f)) |
+@@ -2866,6 +3110,21 @@
                           UINT32_C(1) << 17;
-+    }
-+#endif
+     }
+ #endif
 +#if defined(AGC_RUNTIME_PACKAGES) && defined(PS5_NATIVE_TITLE_RUNTIME)
 +    if (shader_cached && !shader_hit) {
 +        flush_gpu_data(shader_base, shader_total); /* Linking may patch the headers. */
@@ -1191,9 +1221,11 @@
 +        shader_entry->primitive = runtime_primitive_type;
 +        shader_entry->point_coord = runtime_point_coord_input;
 +        shader_entry->vs = VS_PACKAGE; /* Set last: marks the slot as used. */
-     }
- #endif
++    }
++#endif
  
+ #if defined(AGC_DEPTH_TEST_VARIANT) || defined(AGC_TEXTURE_VARIANT) || \
+     defined(AGC_UNIFORM_QUAD) || \
 @@ -3112,11 +3371,16 @@
      /* The first queued draw flushes this pool. Later draws have not submitted
       * any GPU work; Gallium drains the batch before CPU access to either slot.
@@ -1204,10 +1236,9 @@
 +        !runtime_video_registered ||
          framebuffer != runtime_video_framebuffer ||
 -        framebuffer_pool_bytes != runtime_video_framebuffer_size)
--#endif
--    flush_gpu_data(framebuffer, framebuffer_pool_bytes);
 +        framebuffer_pool_bytes > runtime_video_framebuffer_size)
-+#endif
+ #endif
+-    flush_gpu_data(framebuffer, framebuffer_pool_bytes);
 +    {
 +        flush_gpu_data(framebuffer, framebuffer_pool_bytes);
 +        ++runtime_scanout_flushes;
