@@ -210,6 +210,7 @@ def main():
         raise SystemExit("eboot still imports libScePosixForWebKit")
     app = out / "dist" / TITLE_ID
     if profile:
+        profile.pop("runtime_config", None)  # Paths of the build machine
         profile["game_assets_included"] = (app / "assets/oot.o2r").is_file()
         profile["executable_sha256"] = hashlib.sha256((app / "eboot.bin").read_bytes()).hexdigest()
         profile["controls_variant"] = ("camera-controls" if
