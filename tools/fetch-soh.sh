@@ -24,4 +24,6 @@ apply_patch() {
 }
 apply_patch "$SOH_SOURCE" "$REPO/patches/shipwright-ps5.patch"
 apply_patch "$SOH_SOURCE/libultraship" "$REPO/patches/libultraship-ps5.patch"
+apply_patch "$SOH_SOURCE/ZAPDTR" "$REPO/patches/zapdtr-ps5.patch"
+apply_patch "$SOH_SOURCE/OTRExporter" "$REPO/patches/otrexporter-ps5.patch"
 echo "Ship of Harkinian ready at $SOH_SOURCE"

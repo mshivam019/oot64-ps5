@@ -26,9 +26,8 @@ The JSON setting for controller navigation is `CVars.gSettings.ControlNav = 1`.
 Open **Settings → General → Language** in SoH's menu. This selects game text;
 it does not translate every label in the port UI. Only languages whose message
 tables are present in the extracted assets appear. A JSON setting cannot supply
-missing text. Use the official SoH 9.2.3 PC extractor with your own supported ROM
-containing the desired language, and replace the appropriate base game archive.
-Keep your previous archive as a backup. Our recorded tests used the US/NTSC v1.2
+missing text. Use your own supported ROM containing the desired language as
+`assets/oot.z64`. Our recorded tests used the US/NTSC v1.2
 ROM and English assets; German gameplay has not been verified. See the
 [tested ROM](CONSOLE-SETUP.md#tested-game-assets).
 
@@ -40,9 +39,9 @@ translation mod and is not included or validated in this update.
 
 - **English:** the tested US/NTSC v1.2 asset set works with `Languages = 0`.
 - **German:** use your own supported European/PAL ROM. SoH 9.2.3 accepts PAL 1.0
-  and PAL 1.1, among other PAL variants. Extract `oot.o2r` with the official PC
-  build and first confirm that German appears in its Language menu. Back up the
-  PS5's old `assets/oot.o2r`, close the PS5 title, upload the new archive, then
+  and PAL 1.1, among other PAL variants. Close the PS5 title and put the ROM at
+  `assets/oot.z64`, replacing the earlier one. Remove an `assets/oot.o2r` made on a
+  PC, because it is used first. Start the game, which converts the ROM, then
   choose German in SoH's port menu (`Languages = 1`). Keep UserData and saves.
 
 ROM region and SoH version are separate: the tested ROM revision is US v1.2;

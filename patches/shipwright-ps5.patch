@@ -1,19 +1,22 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 4429cc599..9e28c472c 100644
+index 4429cc599..68600134e 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -173,8 +173,10 @@ add_compile_definitions(CONTROLLERBUTTONS_T=uint32_t)
+@@ -170,6 +170,13 @@ add_compile_definitions(CONTROLLERBUTTONS_T=uint32_t)
+ ################################################################################
+ # Sub-projects
+ ################################################################################
++# Makes the game's archives from a ROM next to it when it starts, without asking. Only the PS5 needs it; it can be turned
++# on elsewhere for testing.
++option(SOH_ROM_SETUP "Convert the player's ROM without a file picker" ${PS5})
++if(SOH_ROM_SETUP)
++    add_compile_definitions(SOH_ROM_SETUP)
++endif()
++
  add_subdirectory(libultraship ${CMAKE_BINARY_DIR}/libultraship)
  target_compile_options(libultraship PRIVATE "${WARNING_OVERRIDE}")
  target_compile_definitions(libultraship PUBLIC INCLUDE_MPQ_SUPPORT)
-+if(NOT CMAKE_SYSTEM_NAME STREQUAL "PS5")
- add_subdirectory(ZAPDTR/ZAPD ${CMAKE_BINARY_DIR}/ZAPD)
- add_subdirectory(OTRExporter)
-+endif()
- add_subdirectory(soh)
- 
- set_property(TARGET soh PROPERTY APPIMAGE_DESKTOP_FILE_TERMINAL YES)
-@@ -193,6 +195,7 @@ install(DIRECTORY "${CMAKE_SOURCE_DIR}/soh/assets/extractor/" DESTINATION ./asse
+@@ -193,6 +200,7 @@ install(DIRECTORY "${CMAKE_SOURCE_DIR}/soh/assets/extractor/" DESTINATION ./asse
  install(DIRECTORY "${CMAKE_SOURCE_DIR}/soh/assets/xml/" DESTINATION ./assets/xml COMPONENT ship)
  endif()
  
@@ -21,7 +24,7 @@ index 4429cc599..9e28c472c 100644
  find_package(Python3 COMPONENTS Interpreter)
  
  # Target to generate OTRs
-@@ -237,6 +240,8 @@ add_custom_target(
+@@ -237,6 +245,8 @@ add_custom_target(
      DEPENDS ZAPD
  )
  
@@ -31,27 +34,9 @@ index 4429cc599..9e28c472c 100644
      find_package(ImageMagick COMPONENTS convert)
      if (ImageMagick_FOUND)
 diff --git a/soh/CMakeLists.txt b/soh/CMakeLists.txt
-index 31955ebf9..849900dd9 100644
+index 31955ebf9..854ce50e6 100644
 --- a/soh/CMakeLists.txt
 +++ b/soh/CMakeLists.txt
-@@ -93,7 +93,7 @@ if (NOT TARGET libultraship)
-     add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../libultraship ${CMAKE_BINARY_DIR}/libultraship)
- endif()
- 
--if (NOT TARGET ZAPDLib)
-+if (NOT TARGET ZAPDLib AND NOT CMAKE_SYSTEM_NAME STREQUAL "PS5")
-     add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../ZAPDTR/ZAPD ${CMAKE_BINARY_DIR}/ZAPD)
- endif()
- 
-@@ -164,7 +164,7 @@ endif()
- # soh/Extractor {{{
- list(FILTER ship__ EXCLUDE REGEX "soh/Extractor/*")
- 
--if(NOT CMAKE_SYSTEM_NAME MATCHES "NintendoSwitch|CafeOS")
-+if(NOT CMAKE_SYSTEM_NAME MATCHES "NintendoSwitch|CafeOS|PS5")
-     file(GLOB_RECURSE soh__Extractor RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}
-         "soh/Extractor/*.c"
-         "soh/Extractor/*.cpp"
 @@ -601,7 +601,7 @@ if (CMAKE_GENERATOR MATCHES "Visual Studio")
      COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different ${CMAKE_SOURCE_DIR}/soh/assets/xml ${CMAKE_BINARY_DIR}/soh/assets/xml
      )
@@ -61,15 +46,6 @@ index 31955ebf9..849900dd9 100644
      add_custom_command(
          TARGET ${PROJECT_NAME}
          POST_BUILD
-@@ -618,7 +618,7 @@ endif()
- add_dependencies(${PROJECT_NAME}
-     libultraship
- )
--if(NOT CMAKE_SYSTEM_NAME MATCHES "NintendoSwitch|CafeOS")
-+if(NOT CMAKE_SYSTEM_NAME MATCHES "NintendoSwitch|CafeOS|PS5")
- add_dependencies(${PROJECT_NAME}
-     ZAPDLib
- )
 @@ -679,6 +679,17 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
          -lglad
          Threads::Threads
@@ -146,14 +122,158 @@ index 12354dce4..027d0bfe8 100644
      }
      auto initData = std::make_shared<Ship::ResourceInitData>();
      initData->Format = RESOURCE_FORMAT_BINARY;
+diff --git a/soh/soh/Enhancements/controls/PS5CameraProfile.h b/soh/soh/Enhancements/controls/PS5CameraProfile.h
+new file mode 100644
+index 000000000..3d5ec1a90
+--- /dev/null
++++ b/soh/soh/Enhancements/controls/PS5CameraProfile.h
+@@ -0,0 +1,138 @@
++#pragma once
++#include <stdexcept>
++#include <spdlog/spdlog.h>
++#include <libultraship/controller/controldeck/ControlDeck.h>
++#include <ship/Context.h>
++#include <ship/config/ConsoleVariable.h>
++#include <ship/config/Config.h>
++#include <ship/controller/controldevice/controller/Controller.h>
++#include <ship/controller/controldevice/controller/mapping/sdl/SDLButtonToButtonMapping.h>
++
++// Preserve port 0 only; other players' mappings can change while camera mode is on.
++inline nlohmann::json SnapshotPS5CameraBindings(const nlohmann::json& controllers) {
++    nlohmann::json snapshot = nlohmann::json::object();
++    for (const auto& [group, value] : controllers.items()) {
++        if (group == "Port1") snapshot[group] = value;
++        else if (value.is_object()) {
++            for (const auto& [id, mapping] : value.items()) {
++                if (id.rfind("P0", 0) == 0) snapshot[group][id] = mapping;
++            }
++        }
++    }
++    return snapshot;
++}
++
++inline nlohmann::json RestorePS5CameraBindings(nlohmann::json controllers, const nlohmann::json& snapshot) {
++    if (!snapshot.is_object() || !snapshot.contains("Port1") || !snapshot["Port1"].is_object()) {
++        throw std::runtime_error("Camera binding backup is missing Port1");
++    }
++    for (auto& [group, value] : controllers.items()) {
++        if (group != "Port1" && value.is_object()) {
++            for (auto it = value.begin(); it != value.end();) {
++                if (it.key().rfind("P0", 0) == 0) it = value.erase(it);
++                else ++it;
++            }
++        }
++    }
++    controllers["Port1"] = snapshot["Port1"];
++    for (const auto& [group, value] : snapshot.items()) {
++        if (group != "Port1") {
++            for (const auto& [id, mapping] : value.items()) controllers[group][id] = mapping;
++        }
++    }
++    return controllers;
++}
++
++inline void ApplyPS5CameraProfile() {
++    auto context = Ship::Context::GetInstance();
++    auto vars = context->GetConsoleVariables();
++    const bool wanted = vars->GetInteger("gSettings.PS5CameraControls", 1) != 0;
++    const bool applied = vars->GetInteger("gSettings.PS5CameraControlsApplied",
++        vars->GetInteger("gSettings.PS5CameraProfileVersion", 0) >= 1 ? 1 : 0) != 0;
++    if (wanted == applied) return;
++    auto controller = context->GetControlDeck()->GetControllerByPort(0);
++    if (controller->HasConfig()) controller->ReloadAllMappingsFromConfig();
++    else {
++        controller->AddDefaultMappings(Ship::PhysicalDeviceType::Keyboard);
++        controller->AddDefaultMappings(Ship::PhysicalDeviceType::Mouse);
++        controller->AddDefaultMappings(Ship::PhysicalDeviceType::SDLGamepad);
++    }
++    auto config = context->GetConfig();
++    vars->Save();
++    if (wanted) {
++        const auto controllers = config->GetNestedJson()["CVars"]["gSettings"]["Controllers"];
++        const std::string backup = SnapshotPS5CameraBindings(controllers).dump();
++        vars->SetString("gSettings.PS5CameraBindingsBackup", backup.c_str());
++        const struct {
++            CONTROLLERBUTTONS_T cButton;
++            CONTROLLERBUTTONS_T dButton;
++            SDL_GameControllerButton physical;
++        } directions[] = {
++            {BTN_CUP, BTN_DUP, SDL_CONTROLLER_BUTTON_DPAD_UP},
++            {BTN_CDOWN, BTN_DDOWN, SDL_CONTROLLER_BUTTON_DPAD_DOWN},
++            {BTN_CLEFT, BTN_DLEFT, SDL_CONTROLLER_BUTTON_DPAD_LEFT},
++            {BTN_CRIGHT, BTN_DRIGHT, SDL_CONTROLLER_BUTTON_DPAD_RIGHT},
++        };
++        for (const auto& direction : directions) {
++            auto button = controller->GetButton(direction.cButton);
++            for (const auto& [id, mapping] : button->GetAllButtonMappings()) {
++                // IDs are emitted by SDLAxisDirectionToButtonMapping. Preserve
++                // keyboard, mouse, face-button and trigger alternatives.
++                if (id.find("-SDLA2-AD") != std::string::npos ||
++                    id.find("-SDLA3-AD") != std::string::npos) {
++                    button->ClearButtonMapping(mapping);
++                }
++            }
++            auto mapping = std::make_shared<Ship::SDLButtonToButtonMapping>(0, direction.cButton, direction.physical);
++            button->AddButtonMapping(mapping);
++            mapping->SaveToConfig();
++            button->SaveButtonMappingIdsToConfig();
++    
++            auto dpad = controller->GetButton(direction.dButton);
++            const auto oldId = std::make_shared<Ship::SDLButtonToButtonMapping>(0, direction.dButton,
++                                                                            direction.physical)->GetButtonMappingId();
++            if (dpad->GetButtonMappingById(oldId)) dpad->ClearButtonMapping(oldId);
++        }
++        auto camera = controller->GetRightStick();
++        camera->ClearAllMappingsForDeviceType(Ship::PhysicalDeviceType::SDLGamepad);
++        camera->AddDefaultMappings(Ship::PhysicalDeviceType::SDLGamepad);
++    } else {
++        const std::string backup = vars->GetString("gSettings.PS5CameraBindingsBackup", "");
++        if (!backup.empty()) {
++            try {
++                const auto controllers = config->GetNestedJson()["CVars"]["gSettings"]["Controllers"];
++                config->SetBlock("CVars.gSettings.Controllers",
++                    RestorePS5CameraBindings(controllers, nlohmann::json::parse(backup)));
++                vars->Load();
++                controller->ReloadAllMappingsFromConfig();
++            } catch (const std::exception& error) {
++                SPDLOG_ERROR("Cannot restore camera bindings: {}", error.what());
++                vars->SetInteger("gSettings.PS5CameraControls", 1);
++                vars->Save();
++                return;
++            }
++        } else {
++            // Upgrade an older camera build that had no reversible binding snapshot.
++            const struct { CONTROLLERBUTTONS_T c, d; SDL_GameControllerButton physical; } directions[] = {
++                {BTN_CUP, BTN_DUP, SDL_CONTROLLER_BUTTON_DPAD_UP},
++                {BTN_CDOWN, BTN_DDOWN, SDL_CONTROLLER_BUTTON_DPAD_DOWN},
++                {BTN_CLEFT, BTN_DLEFT, SDL_CONTROLLER_BUTTON_DPAD_LEFT},
++                {BTN_CRIGHT, BTN_DRIGHT, SDL_CONTROLLER_BUTTON_DPAD_RIGHT},
++            };
++            for (const auto& direction : directions) {
++                auto cButton = controller->GetButton(direction.c);
++                auto id = std::make_shared<Ship::SDLButtonToButtonMapping>(0, direction.c,
++                    direction.physical)->GetButtonMappingId();
++                if (cButton->GetButtonMappingById(id)) cButton->ClearButtonMapping(id);
++                cButton->AddDefaultMappings(Ship::PhysicalDeviceType::SDLGamepad);
++                controller->GetButton(direction.d)->AddDefaultMappings(Ship::PhysicalDeviceType::SDLGamepad);
++            }
++            controller->GetRightStick()->ClearAllMappingsForDeviceType(Ship::PhysicalDeviceType::SDLGamepad);
++        }
++    }
++    vars->SetInteger("gSettings.PS5CameraControls", wanted);
++    vars->SetInteger("gSettings.PS5CameraControlsApplied", wanted);
++    vars->SetInteger("gSettings.PS5CameraProfileVersion", wanted ? 1 : 0);
++    vars->SetInteger("gSettings.FreeLook.Enabled", wanted);
++    vars->Save();
++}
 diff --git a/soh/soh/Enhancements/mod_menu.cpp b/soh/soh/Enhancements/mod_menu.cpp
-index ff9a459ba..9eb8bf59b 100644
+index ff9a459ba..98e8cfff5 100644
 --- a/soh/soh/Enhancements/mod_menu.cpp
 +++ b/soh/soh/Enhancements/mod_menu.cpp
 @@ -1,5 +1,8 @@
  #include <map>
  #include <vector>
-+#ifdef __PROSPERO__
++#ifdef SOH_ROM_SETUP
 +#include <fstream>
 +#endif
  
@@ -177,22 +297,20 @@ index ff9a459ba..9eb8bf59b 100644
      if (init || reset) {
          enabledModFiles.clear();
          enabledModFiles = GetEnabledModsFromCVar();
-@@ -131,13 +138,59 @@ void UpdateModFiles(bool init = false, bool reset = false) {
+@@ -131,13 +138,66 @@ void UpdateModFiles(bool init = false, bool reset = false) {
      unsupportedFiles.clear();
      filePaths.clear();
      bool changed = false;
-+#ifdef __PROSPERO__
++#ifdef SOH_ROM_SETUP
 +    const std::filesystem::path manifestPath =
 +        Ship::Context::LocateFileAcrossAppDirs("mods/mods.txt", appShortName);
-+    std::string modsPath = manifestPath.parent_path().generic_string();
-+#else
-     std::string modsPath = Ship::Context::LocateFileAcrossAppDirs("mods", appShortName);
 +#endif
+     std::string modsPath = Ship::Context::LocateFileAcrossAppDirs("mods", appShortName);
      std::map<std::string, std::string> tempMods;
      if (modsPath.length() > 0 && std::filesystem::exists(modsPath)) {
          std::vector<std::filesystem::path> enabledFiles;
          if (std::filesystem::is_directory(modsPath)) {
-+#ifdef __PROSPERO__
++#ifdef SOH_ROM_SETUP
 +            // The sandbox permits opening known files, but denies readdir.
 +            // Resolve the manifest itself so an empty data/mods directory does
 +            // not hide packs installed in /app0/assets/mods.
@@ -228,6 +346,15 @@ index ff9a459ba..9eb8bf59b 100644
 +                enabledModFiles.clear();
 +                return;
 +            }
++            // These are found without the manifest: a texture pack under a fixed name, or as OoT Reloaded calls it
++            for (const char* name : { "mods/hd.o2r", "mods/OoT_Reloaded_v11.0.0_HD.o2r" }) {
++                const std::filesystem::path path = Ship::Context::LocateFileAcrossAppDirs(name, appShortName);
++                std::error_code error;
++                if (std::filesystem::is_regular_file(path, error) &&
++                    std::find(enabledFiles.begin(), enabledFiles.end(), path) == enabledFiles.end()) {
++                    enabledFiles.push_back(path);
++                }
++            }
 +            for (const auto& path : enabledFiles) {
 +                const std::filesystem::directory_entry p(path);
 +#else
@@ -237,7 +364,7 @@ index ff9a459ba..9eb8bf59b 100644
                  if (p.is_directory()) {
                      continue;
                  }
-@@ -147,6 +200,10 @@ void UpdateModFiles(bool init = false, bool reset = false) {
+@@ -147,6 +207,10 @@ void UpdateModFiles(bool init = false, bool reset = false) {
                  if (!IsValidExtension(extension)) {
                      continue;
                  }
@@ -248,7 +375,7 @@ index ff9a459ba..9eb8bf59b 100644
                  bool enabled =
                      std::find(enabledModFiles.begin(), enabledModFiles.end(), filename) != enabledModFiles.end();
                  if (!enabled) {
-@@ -177,6 +234,13 @@ void UpdateModFiles(bool init = false, bool reset = false) {
+@@ -177,6 +241,13 @@ void UpdateModFiles(bool init = false, bool reset = false) {
              SetEnabledModsCVarValue();
          }
      }
@@ -262,7 +389,7 @@ index ff9a459ba..9eb8bf59b 100644
  }
  
  extern "C" void gfx_texture_cache_clear();
-@@ -281,6 +345,9 @@ void DrawMods(bool enabled) {
+@@ -281,6 +352,9 @@ void DrawMods(bool enabled) {
  bool editing = false;
  
  void ModMenuWindow::DrawElement() {
@@ -272,7 +399,7 @@ index ff9a459ba..9eb8bf59b 100644
      SohGui::mSohMenu->MenuDrawItem(enableModsWidget, 200, THEME_COLOR);
      ImGui::SameLine();
      SohGui::mSohMenu->MenuDrawItem(tabHotkeyWidget, 200, THEME_COLOR);
-@@ -374,7 +441,18 @@ void ModMenuWindow::InitElement() {
+@@ -374,7 +448,18 @@ void ModMenuWindow::InitElement() {
  }
  
  void RegisterModMenuWidgets() {
@@ -291,11 +418,458 @@ index ff9a459ba..9eb8bf59b 100644
      enableModsWidget.CVar(CVAR_SETTING("AltAssets"))
          .RaceDisable(false)
          .Options(UIWidgets::CheckboxOptions({ { .disabledTooltip = "Temporarily disabled while editing mods list." } })
+diff --git a/soh/soh/Extractor/Extract.cpp b/soh/soh/Extractor/Extract.cpp
+index 7819df6b1..af79e294b 100644
+--- a/soh/soh/Extractor/Extract.cpp
++++ b/soh/soh/Extractor/Extract.cpp
+@@ -5,7 +5,9 @@
+ #pragma comment(lib, "Shlwapi.lib")
+ #endif
+ #include "Extract.h"
++#ifndef __PROSPERO__
+ #include "portable-file-dialogs.h"
++#endif
+ #include <ship/utils/binarytools/BitConverter.h>
+ #include "soh/ShipUtils.h"
+ #include "variables.h"
+@@ -317,6 +319,8 @@ bool Extractor::GetRomPathFromBox() {
+         return false;
+     }
+     mCurrentRomPath = nameBuffer;
++#elif defined(__PROSPERO__)
++    return false;
+ #else
+     auto selection = pfd::open_file("Select a file", mSearchPath, { "N64 Roms", "*.z64 *.n64 *.v64" }).result();
+ 
+@@ -701,6 +705,103 @@ bool Extractor::CallZapd(std::string installPath, std::string exportdir, std::at
+     return false;
+ }
+ 
++#ifdef SOH_ROM_SETUP
++// In ZAPD. From then on, it takes its own files only from these.
++void zapd_set_files(std::map<std::string, std::string> files);
++
++Extractor::Header Extractor::ReadHeader(const std::string& path) {
++    alignas(uint32_t) uint8_t header[64] = {};
++    std::ifstream file(path, std::ios::in | std::ios::binary);
++    if (!file.read((char*)header, sizeof(header))) {
++        return {};
++    }
++    BitConverter::RomToBigEndian(header, sizeof(header));
++    const uint32_t version = BSWAP32(((uint32_t*)header)[4]);
++    switch (version) {
++        case OOT_PAL_MQ:
++        case OOT_PAL_GC_MQ_DBG:
++        case OOT_NTSC_US_MQ:
++        case OOT_NTSC_JP_MQ:
++            return { version, true };
++        case OOT_NTSC_10:
++        case OOT_NTSC_11:
++        case OOT_NTSC_12:
++        case OOT_NTSC_US_GC:
++        case OOT_NTSC_JP_GC:
++        case OOT_NTSC_JP_GC_CE:
++        case OOT_PAL_10:
++        case OOT_PAL_11:
++        case OOT_PAL_GC:
++        case OOT_PAL_GC_DBG1:
++            return { version, false };
++        default:
++            return {};
++    }
++}
++
++std::string Extractor::Check(const std::string& path) {
++    std::error_code error;
++    const auto size = std::filesystem::file_size(path, error);
++    if (error) {
++        return "The file can't be read.";
++    }
++    mCurrentRomPath = path;
++    mCurRomSize = size;
++
++    std::ifstream file(path, std::ios::in | std::ios::binary);
++    const size_t start = std::min<size_t>(mCurRomSize, 16);
++    if (!file.read((char*)mRomData.get(), start)) {
++        return "The file can't be read.";
++    }
++    if (start == 16 && !ValidateNotCompressed()) {
++        return "This is a ZIP, RAR or 7z file. Unpack it first.";
++    }
++    if (!ValidateRomSize()) {
++        char message[120];
++        snprintf(message, sizeof(message), "This is %.1f MB, but the game has 32, 54 or 64 MB. The copy may be incomplete.",
++                 mCurRomSize / (double)MB_BASE);
++        return message;
++    }
++    if (!file.read((char*)mRomData.get() + start, mCurRomSize - start)) {
++        return "The file can't be read.";
++    }
++    BitConverter::RomToBigEndian(mRomData.get(), mCurRomSize);
++    if (ReadHeader(path).version == 0) {
++        return "This is another game, or a version that is not supported.";
++    }
++    if (!ValidateAndFixRom()) {
++        return "This is not an exact copy of the game. It may be damaged or modified.";
++    }
++    return "";
++}
++
++void Extractor::CallZapdInMemory(std::map<std::string, std::string> files, const std::string& archive,
++                                 std::atomic<size_t>* extractCount, std::atomic<size_t>* totalExtract) {
++    const std::string version = GetZapdVerStr();
++    const std::string xmls = "assets/xml/" + version;
++    const std::string config = "assets/extractor/Config_" + version + ".xml";
++    const std::string portVersion = std::to_string(gBuildVersionMajor) + "." + std::to_string(gBuildVersionMinor) + "." +
++                                    std::to_string(gBuildVersionPatch);
++    // The output folders are only for source files, which aren't made here
++    const char* argv[] = { "ZAPD",       "ed",
++                           "-i",         xmls.c_str(),
++                           "-b",         mCurrentRomPath.c_str(),
++                           "-fl",        "assets/extractor/filelists",
++                           "-gsf",       "0",
++                           "-rconf",     config.c_str(),
++                           "-se",        "OTR",
++                           "--otrfile",  archive.c_str(),
++                           "--portVer",  portVersion.c_str(),
++                           "-o",         "placeholder",
++                           "-osf",       "placeholder" };
++    // ZAPD reads the ROM itself
++    mRomData.reset();
++    zapd_set_files(std::move(files));
++    zapd_report(std::size(argv), (char**)argv, extractCount, totalExtract);
++    zapd_set_files({});
++}
++#endif
++
+ static void MessageboxWorker() {
+     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Extracting",
+                              "Extraction will now begin in the background.\n\nPlease be patient for the process to "
+diff --git a/soh/soh/Extractor/Extract.h b/soh/soh/Extractor/Extract.h
+index 552d5bf4e..f472150b8 100644
+--- a/soh/soh/Extractor/Extract.h
++++ b/soh/soh/Extractor/Extract.h
+@@ -2,6 +2,7 @@
+ #define EXTRACT_H
+ 
+ #include <atomic>
++#include <map>
+ #include <stdint.h>
+ #include <string>
+ #include <memory>
+@@ -67,5 +68,22 @@ class Extractor {
+                   std::atomic<size_t>* totalExtract);
+     const char* GetZapdStr();
+     std::string Mkdtemp();
++
++#ifdef SOH_ROM_SETUP
++    // For RomSetup.cpp, which doesn't show message boxes
++    struct Header {
++        uint32_t version; // 0 if this isn't a supported game
++        bool isMasterQuest;
++    };
++    static Header ReadHeader(const std::string& path);
++    // Reads a ROM. Returns what's wrong with it, or nothing.
++    std::string Check(const std::string& path);
++    const char* GetVersionName() const {
++        return GetZapdVerStr();
++    }
++    // Takes the extractor's own files by their names. `archive` is the file to write.
++    void CallZapdInMemory(std::map<std::string, std::string> files, const std::string& archive,
++                          std::atomic<size_t>* extractCount, std::atomic<size_t>* totalExtract);
++#endif
+ };
+ #endif
+diff --git a/soh/soh/Extractor/RomSetup.cpp b/soh/soh/Extractor/RomSetup.cpp
+new file mode 100644
+index 000000000..2165af098
+--- /dev/null
++++ b/soh/soh/Extractor/RomSetup.cpp
+@@ -0,0 +1,245 @@
++#ifdef SOH_ROM_SETUP
++#include "RomSetup.h"
++#include "Extract.h"
++#include "soh/OTRGlobals.h"
++
++#include <ship/Context.h>
++#include <ship/resource/File.h>
++#include <ship/resource/archive/O2rArchive.h>
++
++#include <pthread.h>
++#include <zip.h>
++
++#include <algorithm>
++#include <cstdio>
++#include <filesystem>
++#include <functional>
++#include <map>
++#include <stdexcept>
++
++namespace fs = std::filesystem;
++
++namespace RomSetup {
++namespace {
++const char* const ARCHIVES[] = { "oot.o2r", "oot-mq.o2r" };
++// For when the folders can't be listed
++const char* const NAMES[] = { "oot", "oot-mq", "rom", "baserom" };
++const char* const EXTENSIONS[] = { ".z64", ".n64", ".v64" };
++// The extractor goes through the game's data recursively, and a thread's stack is small on some systems
++constexpr size_t STACK_SIZE = 16 * 1024 * 1024;
++
++std::string Locate(const std::string& name) {
++    return Ship::Context::LocateFileAcrossAppDirs(name, appShortName);
++}
++
++bool IsFile(const fs::path& path) {
++    std::error_code error;
++    return fs::is_regular_file(path, error);
++}
++
++// Where archives are made: outside the app's folder if possible, because updating the app can empty that
++std::vector<std::string> ArchiveFolders() {
++    return {
++#ifdef __PROSPERO__
++        "/download0",
++#endif
++        Ship::Context::GetAppDirectoryPath(appShortName),
++    };
++}
++
++bool IsMadeHere(const std::string& path) {
++    const auto folders = ArchiveFolders();
++    return std::find(folders.begin(), folders.end(), fs::path(path).parent_path().string()) != folders.end();
++}
++
++// The header checksum of the ROM that an archive was made from, or 0
++uint32_t GameVersion(const std::string& archivePath) {
++    Ship::O2rArchive archive(archivePath);
++    const auto file = archive.Open() ? archive.LoadFile("version") : nullptr;
++    if (file == nullptr || !file->IsLoaded || file->Buffer->size() < 5) {
++        return 0;
++    }
++    // The first byte says that it is big endian
++    uint32_t version = 0;
++    for (size_t i = 1; i < 5; i++) {
++        version = version << 8 | (uint8_t)(*file->Buffer)[i];
++    }
++    return version;
++}
++
++std::vector<std::string> ListRoms() {
++    std::vector<std::string> roms;
++    const auto add = [&](const fs::path& path) {
++        if (IsFile(path) && std::find(roms.begin(), roms.end(), path.string()) == roms.end()) {
++            roms.push_back(path.string());
++        }
++    };
++    for (const std::string& folder :
++         { Ship::Context::GetAppBundlePath(), Ship::Context::GetAppDirectoryPath(appShortName) }) {
++        std::error_code error;
++        for (fs::directory_iterator file(folder, error), end; !error && file != end; file.increment(error)) {
++            std::string extension = file->path().extension().string();
++            std::transform(extension.begin(), extension.end(), extension.begin(),
++                           [](unsigned char c) { return std::tolower(c); });
++            if (std::find(std::begin(EXTENSIONS), std::end(EXTENSIONS), extension) != std::end(EXTENSIONS)) {
++                add(file->path());
++            }
++        }
++        for (const char* name : NAMES) {
++            for (const char* extension : EXTENSIONS) {
++                add(fs::path(folder) / (std::string(name) + extension));
++            }
++        }
++    }
++    return roms;
++}
++
++std::map<std::string, std::string> ReadExtractorFiles(const std::string& version) {
++    const std::string path = Ship::Context::GetPathRelativeToAppBundle("extractor.zip");
++    zip_t* zip = zip_open(path.c_str(), ZIP_RDONLY, nullptr);
++    if (zip == nullptr) {
++        throw std::runtime_error("assets/extractor.zip is missing or damaged. Please install the app again.");
++    }
++    std::map<std::string, std::string> files;
++    bool complete = true;
++    const std::string xmls = "assets/xml/" + version + "/";
++    for (zip_int64_t i = 0; i < zip_get_num_entries(zip, 0); i++) {
++        zip_stat_t info;
++        if (zip_stat_index(zip, i, 0, &info) != 0) {
++            complete = false;
++            continue;
++        }
++        const std::string name = info.name;
++        if (name.ends_with("/") || !(name.starts_with("assets/extractor/") || name.starts_with(xmls))) {
++            continue;
++        }
++        std::string contents(info.size, '\0');
++        zip_file_t* file = zip_fopen_index(zip, i, 0);
++        complete &= file != nullptr && zip_fread(file, contents.data(), contents.size()) == (zip_int64_t)info.size;
++        if (file != nullptr) {
++            complete &= zip_fclose(file) == 0;
++        }
++        files[name] = std::move(contents);
++    }
++    zip_discard(zip);
++    if (!complete || files.lower_bound(xmls) == files.end()) {
++        throw std::runtime_error("assets/extractor.zip is damaged. Please install the app again.");
++    }
++    return files;
++}
++
++// The name of a new file in the first folder that can be written to
++std::string NewArchive(const std::string& name) {
++    for (const std::string& folder : ArchiveFolders()) {
++        const std::string path = folder + "/" + name + ".new";
++        if (FILE* file = fopen(path.c_str(), "wb")) {
++            fclose(file);
++            return path;
++        }
++    }
++    throw std::runtime_error("There is no folder the game can write to.");
++}
++
++void ConvertNow(const Rom& rom, std::atomic<size_t>* done, std::atomic<size_t>* total) {
++    Extractor extractor;
++    const std::string problem = extractor.Check(rom.path);
++    if (!problem.empty()) {
++        throw std::runtime_error(problem);
++    }
++    const std::string made = NewArchive(rom.archive);
++    std::error_code error;
++    try {
++        extractor.CallZapdInMemory(ReadExtractorFiles(extractor.GetVersionName()), made, done, total);
++        if (GameVersion(made) == 0) {
++            throw std::runtime_error("The game file could not be written. Is the storage full?");
++        }
++        fs::rename(made, made.substr(0, made.size() - 4));
++    } catch (...) {
++        fs::remove(made, error);
++        throw;
++    }
++}
++
++std::future<void> RunWithLargeStack(std::function<void()> work) {
++    auto task = std::make_unique<std::packaged_task<void()>>(std::move(work));
++    std::future<void> result = task->get_future();
++    pthread_attr_t attributes;
++    pthread_attr_init(&attributes);
++    pthread_attr_setstacksize(&attributes, STACK_SIZE);
++    pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
++    pthread_t thread;
++    const int failed = pthread_create(
++        &thread, &attributes,
++        [](void* argument) -> void* {
++            std::unique_ptr<std::packaged_task<void()>> task(static_cast<std::packaged_task<void()>*>(argument));
++            (*task)();
++            return nullptr;
++        },
++        task.get());
++    pthread_attr_destroy(&attributes);
++    if (failed) {
++        std::promise<void> promise;
++        promise.set_exception(std::make_exception_ptr(std::runtime_error("Could not start the conversion.")));
++        return promise.get_future();
++    }
++    task.release();
++    return result;
++}
++} // namespace
++
++bool HasArchive() {
++    return std::any_of(std::begin(ARCHIVES), std::end(ARCHIVES), [](const char* name) { return IsFile(Locate(name)); });
++}
++
++std::string RemoveOutdated(bool (*isOutdated)(const std::string& path)) {
++    for (const char* name : ARCHIVES) {
++        std::string path = Locate(name);
++        std::error_code error;
++        while (IsFile(path) && isOutdated(path)) {
++            if (!IsMadeHere(path) || !fs::remove(path, error)) {
++                return path;
++            }
++            path = Locate(name);
++        }
++    }
++    return "";
++}
++
++std::vector<Rom> Find(std::string& problems) {
++    const std::vector<std::string> paths = ListRoms();
++    std::vector<Rom> found;
++    std::vector<std::string> ready;
++    for (const char* name : ARCHIVES) {
++        // Another ROM than last time is converted again, for example one in another language. An archive that the player
++        // made elsewhere is left alone.
++        const std::string archive = Locate(name);
++        if (IsFile(archive) && (!IsMadeHere(archive) ||
++                                std::any_of(paths.begin(), paths.end(),
++                                            [version = GameVersion(archive)](const std::string& path) {
++                                                return Extractor::ReadHeader(path).version == version;
++                                            }))) {
++            ready.push_back(name);
++        }
++    }
++    for (const std::string& path : paths) {
++        const Extractor::Header header = Extractor::ReadHeader(path);
++        const std::string name = header.isMasterQuest ? "oot-mq.o2r" : "oot.o2r";
++        if (header.version != 0 && std::find(ready.begin(), ready.end(), name) != ready.end()) {
++            continue;
++        }
++        const std::string problem = Extractor().Check(path);
++        if (problem.empty()) {
++            found.push_back({ path, name });
++            ready.push_back(name);
++        } else {
++            problems += fs::path(path).filename().string() + ": " + problem + "\n";
++        }
++    }
++    return found;
++}
++
++std::future<void> Convert(const Rom& rom, std::atomic<size_t>* done, std::atomic<size_t>* total) {
++    return RunWithLargeStack([=] { ConvertNow(rom, done, total); });
++}
++} // namespace RomSetup
++#endif
+diff --git a/soh/soh/Extractor/RomSetup.h b/soh/soh/Extractor/RomSetup.h
+new file mode 100644
+index 000000000..ce844bfa6
+--- /dev/null
++++ b/soh/soh/Extractor/RomSetup.h
+@@ -0,0 +1,28 @@
++#pragma once
++
++#include <atomic>
++#include <future>
++#include <string>
++#include <vector>
++
++// Makes oot.o2r and oot-mq.o2r from the player's own ROM when the game starts, on a system without a file picker (PS5).
++// extractor.zip next to soh.o2r has the extractor's files. They are only read into memory, because the PS5 doesn't let
++// a game list folders, and takes long to write many small files.
++namespace RomSetup {
++struct Rom {
++    std::string path;
++    std::string archive; // oot.o2r or oot-mq.o2r
++};
++
++// Whether there is an archive to play with
++bool HasArchive();
++
++// Deletes archives made here by another version of the game. Returns the path of one that the player has to replace.
++std::string RemoveOutdated(bool (*isOutdated)(const std::string& path));
++
++// The ROMs which have to be converted. What is wrong with other ones is added to `problems`, one line for each.
++std::vector<Rom> Find(std::string& problems);
++
++// Runs on a thread of its own. The future throws if it doesn't work out.
++std::future<void> Convert(const Rom& rom, std::atomic<size_t>* done, std::atomic<size_t>* total);
++} // namespace RomSetup
 diff --git a/soh/soh/OTRGlobals.cpp b/soh/soh/OTRGlobals.cpp
-index 39f04ddbb..1479b25a8 100644
+index 39f04ddbb..b216d166b 100644
 --- a/soh/soh/OTRGlobals.cpp
 +++ b/soh/soh/OTRGlobals.cpp
-@@ -7,6 +7,10 @@
+@@ -7,6 +7,14 @@
  #include <vector>
  #include <chrono>
  #include <optional>
@@ -303,10 +877,22 @@ index 39f04ddbb..1479b25a8 100644
 +#include "PS5FramePacer.h"
 +#include "Enhancements/controls/PS5CameraProfile.h"
 +#endif
++
++#ifdef SOH_ROM_SETUP
++#include "Extractor/RomSetup.h"
++#endif
  
  #include "ResourceManagerHelpers.h"
  #include <fast/Fast3dWindow.h>
-@@ -278,6 +282,19 @@ OTRGlobals::OTRGlobals() {
+@@ -264,6 +272,7 @@ typedef struct {
+ std::shared_ptr<Fast::Fast3dWindow> sohFast3dWindow;
+ static OTRVersion DetectOTRVersion(std::string path, bool isMq);
+ static bool VerifyArchiveVersion(OTRVersion version);
++OTRVersion ReadPortVersionFromOTR(std::string otrPath);
+ std::string portArchivePath = "";
+ static bool sohArchiveVersionMatch = false;
+ 
+@@ -278,6 +287,19 @@ OTRGlobals::OTRGlobals() {
  
      context->InitConfiguration();
      context->InitConsoleVariables();
@@ -326,7 +912,7 @@ index 39f04ddbb..1479b25a8 100644
  
      auto controlDeck = std::make_shared<LUS::ControlDeck>(std::vector<CONTROLLERBUTTONS_T>({
          BTN_CUSTOM_MODIFIER1,
-@@ -322,7 +339,11 @@ OTRGlobals::OTRGlobals() {
+@@ -322,7 +344,11 @@ OTRGlobals::OTRGlobals() {
      }
  
      previousImGuiScaleIndex = -1;
@@ -338,29 +924,117 @@ index 39f04ddbb..1479b25a8 100644
      ScaleImGui();
  }
  
-@@ -430,7 +451,12 @@ void OTRGlobals::RunExtract(int argc, char* argv[]) {
+@@ -430,6 +456,20 @@ void OTRGlobals::RunExtract(int argc, char* argv[]) {
      OSFatal();
  #endif
  
-+#ifdef __PROSPERO__
-+    // The PS5 install path is already the assets folder holding the shipped .o2r files.
-+    if (!std::filesystem::exists(installPath)) {
++#ifdef SOH_ROM_SETUP
++    std::vector<RomSetup::Rom> roms;
++    bool lookedForRoms = false;
++    std::string romProblems;
++    // The port's menu turns this on only while it is open, but these windows need a button as well
++    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
++    const std::string outdated = RomSetup::RemoveOutdated(
++        [](const std::string& path) { return VerifyArchiveVersion(ReadPortVersionFromOTR(path)); });
++    if (!outdated.empty()) {
++        SohGui::RegisterPopup("Old game file", outdated + "\nwas made for another version of Ship of Harkinian. If the "
++                                                          "game has problems,\ndelete that file and put your ROM in "
++                                                          "its place.");
++    }
 +#else
      if (!std::filesystem::exists(installPath + "/assets")) {
-+#endif
          SohGui::RegisterPopup("Extractor assets not found",
                                "No O2R files found. Missing 'assets/' folder needed to generate OTR file.\nPlease "
-                               "re-extract them from the download or.\n\nExiting...",
-@@ -459,7 +485,7 @@ void OTRGlobals::RunExtract(int argc, char* argv[]) {
-                 if (sohArchiveVersionMatch) {
- #ifdef _WIN32
+@@ -442,6 +482,7 @@ void OTRGlobals::RunExtract(int argc, char* argv[]) {
+         std::filesystem::remove("oot.o2r");
+         std::filesystem::remove("oot-mq.o2r");
+     }
++#endif
+ 
+     std::shared_ptr<BS::thread_pool> threadPool = std::make_shared<BS::thread_pool>(1);
+     std::optional<std::future<void>> extractionTask;
+@@ -461,6 +502,8 @@ void OTRGlobals::RunExtract(int argc, char* argv[]) {
                      extractStep = ES_WINDOWS;
--#elif (defined(__WIIU__) || defined(__SWITCH__))
-+#elif (defined(__WIIU__) || defined(__SWITCH__) || defined(__PROSPERO__))
+ #elif (defined(__WIIU__) || defined(__SWITCH__))
                      extractStep = ES_VERIFY;
++#elif defined(SOH_ROM_SETUP)
++                    extractStep = ES_EXTRACT;
  #else
                      extractStep = args.empty() ? ES_EXTRACT : ES_EXTRACT_ARGS;
-@@ -953,6 +979,11 @@ void OTRGlobals::ScaleImGui() {
+ #endif
+@@ -608,6 +651,33 @@ void OTRGlobals::RunExtract(int argc, char* argv[]) {
+                 break;
+             }
+             case ES_EXTRACT: {
++#ifdef SOH_ROM_SETUP
++                if (!lookedForRoms) {
++                    lookedForRoms = true;
++                    roms = RomSetup::Find(romProblems);
++                }
++                if (!roms.empty()) {
++                    extractCount = totalExtract = 0;
++                    file = roms.back().path;
++                    extractionTask = RomSetup::Convert(roms.back(), &extractCount, &totalExtract);
++                    roms.pop_back();
++                } else if (RomSetup::HasArchive()) {
++                    if (!romProblems.empty()) {
++                        SohGui::RegisterPopup("ROM not used", romProblems);
++                    }
++                    extractStep = ES_VERIFY;
++                } else if (!file.empty()) {
++                    SohGui::RegisterPopup("The setup didn't work", romProblems, "Close", "", []() { exit(0); });
++                } else {
++                    SohGui::RegisterPopup(
++                        romProblems.empty() ? "Your game is needed" : "Your game can't be used",
++                        romProblems + (romProblems.empty() ? "" : "\n") +
++                            "Put your own Ocarina of Time ROM in the app's \"assets\" folder and name it oot.z64\n"
++                            "(or oot.n64, oot.v64). Then start the app again. It does the rest by itself.",
++                        "Close", "", []() { exit(0); });
++                }
++                continue;
++#endif
+                 switch (promptStep) {
+                     case PS_FILE_CHECK: {
+                         const bool ootO2RExists =
+@@ -722,7 +792,11 @@ void OTRGlobals::RunExtract(int argc, char* argv[]) {
+                 try {
+                     extractionTask->get();
+                 } catch (const std::exception& e) {
++#ifdef SOH_ROM_SETUP
++                    romProblems += std::filesystem::path(file).filename().string() + ": " + e.what() + "\n";
++#else
+                     SohGui::RegisterPopup("Extraction Crashed", e.what(), "Close", "", []() { exit(1); });
++#endif
+                 }
+                 extractionTask.reset();
+             } else {
+@@ -741,8 +815,12 @@ void OTRGlobals::RunExtract(int argc, char* argv[]) {
+                                                ImGuiWindowFlags_NoSavedSettings)) {
+                     float progress = (totalExtract > 0.0f ? (float)extractCount / (float)totalExtract : 0) * 100.0f;
+                     auto filename = std::filesystem::path(file).filename().string();
++#ifdef SOH_ROM_SETUP
++                    ImGui::Text("Getting %s ready. This is only needed once.", filename.c_str());
++#else
+                     ImGui::Text("Extracting %s...%s", filename.c_str(),
+                                 roundf(progress) == 100.0f ? " Done. Finishing up." : "");
++#endif
+                     std::string overlay = extractCount > 0 ? fmt::format("{:.0f}%", progress) : "Starting Up";
+                     ImGui::ProgressBar(progress / 100.0f, ImVec2(600.0f, 50.0f), overlay.c_str());
+                     ImGui::EndPopup();
+@@ -756,6 +834,12 @@ void OTRGlobals::RunExtract(int argc, char* argv[]) {
+         ImGui::PopStyleColor(2);
+     }
+ 
++#ifdef SOH_ROM_SETUP
++    gui->UnblockGamepadNavigation();
++    if (!gui->GetMenuOrMenubarVisible()) {
++        gui->BlockGamepadNavigation();
++    }
++#endif
+ #ifdef __SWITCH__
+     Ship::Switch::Init(Ship::PreInitPhase);
+ #elif defined(__WIIU__)
+@@ -953,6 +1037,11 @@ void OTRGlobals::ScaleImGui() {
      }
  
      float scale = imguiScaleOptionToValue[imGuiScaleIndex];
@@ -372,7 +1046,7 @@ index 39f04ddbb..1479b25a8 100644
      float newScale = scale / previousImGuiScale;
      ImGui::GetStyle().ScaleAllSizes(newScale);
      ImGui::GetIO().FontGlobalScale = scale;
-@@ -988,6 +1019,9 @@ bool OTRGlobals::HasOriginal() {
+@@ -988,6 +1077,9 @@ bool OTRGlobals::HasOriginal() {
  }
  
  uint32_t OTRGlobals::GetInterpolationFPS() {
@@ -382,7 +1056,7 @@ index 39f04ddbb..1479b25a8 100644
      if (CVarGetInteger(CVAR_SETTING("MatchRefreshRate"), 0)) {
          return Ship::Context::GetInstance()->GetWindow()->GetCurrentRefreshRate();
      } else if (CVarGetInteger(CVAR_VSYNC_ENABLED, 1) ||
-@@ -996,6 +1030,7 @@ uint32_t OTRGlobals::GetInterpolationFPS() {
+@@ -996,6 +1088,7 @@ uint32_t OTRGlobals::GetInterpolationFPS() {
                                    CVarGetInteger(CVAR_SETTING("InterpolationFPS"), 20));
      }
      return CVarGetInteger(CVAR_SETTING("InterpolationFPS"), 20);
@@ -390,7 +1064,7 @@ index 39f04ddbb..1479b25a8 100644
  }
  
  extern "C" void OTRMessage_Init();
-@@ -1601,6 +1636,9 @@ extern "C" uint64_t GetUnixTimestamp() {
+@@ -1601,6 +1694,9 @@ extern "C" uint64_t GetUnixTimestamp() {
  }
  
  extern "C" void Graph_StartFrame() {
@@ -400,7 +1074,7 @@ index 39f04ddbb..1479b25a8 100644
  #ifndef __WIIU__
      using Ship::KbScancode;
      int32_t dwScancode = OTRGlobals::Instance->context->GetWindow()->GetLastScancode();
-@@ -1701,7 +1739,7 @@ extern "C" void Graph_StartFrame() {
+@@ -1701,7 +1797,7 @@ extern "C" void Graph_StartFrame() {
  #endif
  }
  
@@ -409,7 +1083,7 @@ index 39f04ddbb..1479b25a8 100644
      auto wnd = std::dynamic_pointer_cast<Fast::Fast3dWindow>(OTRGlobals::Instance->context->GetWindow());
  
      if (wnd == nullptr) {
-@@ -1717,7 +1755,33 @@ void RunCommands(Gfx* Commands, const std::vector<std::unordered_map<Mtx*, MtxF>
+@@ -1717,7 +1813,33 @@ void RunCommands(Gfx* Commands, const std::vector<std::unordered_map<Mtx*, MtxF>
      UIWidgets::Colors themeColor =
          static_cast<UIWidgets::Colors>(CVarGetInteger(CVAR_SETTING("Menu.Theme"), UIWidgets::Colors::LightBlue));
      ImGui::PushStyleColor(ImGuiCol_TitleBgActive, UIWidgets::ColorValues.at(themeColor));
@@ -444,7 +1118,7 @@ index 39f04ddbb..1479b25a8 100644
          wnd->DrawAndRunGraphicsCommands(Commands, m);
          intp->mInterpolationIndex++;
      }
-@@ -1732,7 +1796,7 @@ extern "C" void Graph_ProcessGfxCommands(Gfx* commands) {
+@@ -1732,7 +1854,7 @@ extern "C" void Graph_ProcessGfxCommands(Gfx* commands) {
      }
  
      audio.cv_to_thread.notify_one();
@@ -453,7 +1127,7 @@ index 39f04ddbb..1479b25a8 100644
      int target_fps = OTRGlobals::Instance->GetInterpolationFPS();
      static int last_fps;
      static int last_update_rate;
-@@ -1754,11 +1818,7 @@ extern "C" void Graph_ProcessGfxCommands(Gfx* commands) {
+@@ -1754,11 +1876,7 @@ extern "C" void Graph_ProcessGfxCommands(Gfx* commands) {
  
      while (time + original_fps <= next_original_frame) {
          time += original_fps;
@@ -466,7 +1140,7 @@ index 39f04ddbb..1479b25a8 100644
      }
  
      time -= fps;
-@@ -1769,11 +1829,11 @@ extern "C" void Graph_ProcessGfxCommands(Gfx* commands) {
+@@ -1769,11 +1887,11 @@ extern "C" void Graph_ProcessGfxCommands(Gfx* commands) {
  
      // When the gfx debugger is active, only run with the final mtx
      if (GfxDebuggerIsDebugging()) {
@@ -481,39 +1155,21 @@ index 39f04ddbb..1479b25a8 100644
  
      last_fps = fps;
      last_update_rate = R_UPDATE_RATE;
-diff --git a/soh/soh/frame_interpolation.cpp b/soh/soh/frame_interpolation.cpp
-index ae2ee0efd..6b5f783c9 100644
---- a/soh/soh/frame_interpolation.cpp
-+++ b/soh/soh/frame_interpolation.cpp
-@@ -110,6 +110,16 @@ typedef pair<const void*, int> label;
- union Data {
-     Data() {
-     }
-+#ifdef __PROSPERO__
-+    // Every member is plain data; PS5 libc++ otherwise treats the copy as deleted.
-+    Data(const Data& other) {
-+        memcpy((void*)this, &other, sizeof(Data));
-+    }
-+    Data& operator=(const Data& other) {
-+        memcpy((void*)this, &other, sizeof(Data));
-+        return *this;
-+    }
-+#endif
+diff --git a/soh/soh/OTRGlobals.h b/soh/soh/OTRGlobals.h
+index 424105f8c..36a514ce9 100644
+--- a/soh/soh/OTRGlobals.h
++++ b/soh/soh/OTRGlobals.h
+@@ -37,7 +37,9 @@ extern std::unordered_map<std::string, ExtensionEntry> ExtensionCache;
  
-     struct {
-         MtxF src;
-diff --git a/soh/src/buffers/heaps.c b/soh/src/buffers/heaps.c
-index de81705cb..93e4584ed 100644
---- a/soh/src/buffers/heaps.c
-+++ b/soh/src/buffers/heaps.c
-@@ -1,6 +1,6 @@
- #include "z64.h"
- #include <assert.h>
--#if !defined(__APPLE__) && !defined(__OpenBSD__)
-+#if !defined(__APPLE__) && !defined(__OpenBSD__) && !defined(__PROSPERO__)
- #include <malloc.h>
- #endif
- #include <stdlib.h>
+ const std::string appShortName = "soh";
+ 
+-#ifdef __WIIU__
++#if defined(__PROSPERO__)
++const uint32_t defaultImGuiScale = 2; // Large: 3x native pixels at 4K.
++#elif defined(__WIIU__)
+ const uint32_t defaultImGuiScale = 3;
+ #else
+ const uint32_t defaultImGuiScale = 1;
 diff --git a/soh/soh/PS5FramePacer.h b/soh/soh/PS5FramePacer.h
 new file mode 100644
 index 000000000..29570fa21
@@ -553,75 +1209,6 @@ index 000000000..29570fa21
 +    int mUpdateRate = 0;
 +    int mTargetFps = 0;
 +};
-diff --git a/soh/soh/SohGui/SohMenuSettings.cpp b/soh/soh/SohGui/SohMenuSettings.cpp
-index b806da560..1e67e8789 100644
---- a/soh/soh/SohGui/SohMenuSettings.cpp
-+++ b/soh/soh/SohGui/SohMenuSettings.cpp
-@@ -128,6 +128,10 @@ void SohMenu::AddMenuSettings() {
-     AddSidebarEntry("Settings", "General", 2);
-     WidgetPath path = { "Settings", "General", SECTION_COLUMN_1 };
- 
-+#ifdef __PROSPERO__
-+    AddWidget(path, "Config folder: " + Ship::Context::GetAppDirectoryPath(), WIDGET_SEPARATOR_TEXT);
-+#endif
-+
-     // General - Settings
-     AddWidget(path, "Menu Settings", WIDGET_SEPARATOR_TEXT);
-     AddWidget(path, "Menu Theme", WIDGET_CVAR_COMBOBOX)
-@@ -252,7 +256,11 @@ void SohMenu::AddMenuSettings() {
-         .RaceDisable(false)
-         .Options(CheckboxOptions().Tooltip("Disable the geometry wobble and camera distortion inside Jabu."));
-     AddWidget(path, "EXPERIMENTAL", WIDGET_SEPARATOR_TEXT).Options(TextOptions().Color(Colors::Orange));
-+#ifdef __PROSPERO__
-+    AddWidget(path, "Menu Size", WIDGET_CVAR_COMBOBOX)
-+#else
-     AddWidget(path, "ImGui Menu Scaling", WIDGET_CVAR_COMBOBOX)
-+#endif
-         .CVar(CVAR_SETTING("ImGuiScale"))
-         .RaceDisable(false)
-         .Options(ComboboxOptions()
-@@ -356,7 +364,7 @@ void SohMenu::AddMenuSettings() {
-                 .IsPercentage()
-                 .Min(0.5f)
-                 .Max(2.0f));
--#ifndef __WIIU__
-+#if !defined(__WIIU__) && !defined(__PROSPERO__) // crashes the PS5 driver
-     AddWidget(path, "Anti-aliasing (MSAA)", WIDGET_CVAR_SLIDER_INT)
-         .CVar(CVAR_MSAA_VALUE)
-         .RaceDisable(false)
-@@ -372,6 +380,9 @@ void SohMenu::AddMenuSettings() {
-                 .Max(8)
-                 .DefaultValue(1));
- #endif
-+#ifdef __PROSPERO__
-+    AddWidget(path, "Target frame rate: 60 FPS", WIDGET_SEPARATOR_TEXT);
-+#else
-     auto fps = CVarGetInteger(CVAR_SETTING("InterpolationFPS"), 20);
-     const char* fpsFormat = fps == 20 ? "Original (%d)" : "%d";
-     AddWidget(path, "Current FPS", WIDGET_CVAR_SLIDER_INT)
-@@ -395,6 +406,7 @@ void SohMenu::AddMenuSettings() {
-         .CVar(CVAR_SETTING("MatchRefreshRate"))
-         .RaceDisable(false)
-         .Options(CheckboxOptions().Tooltip("Matches interpolation value to the refresh rate of your display."));
-+#endif
-     AddWidget(path, "Renderer API (Needs reload)", WIDGET_VIDEO_BACKEND).RaceDisable(false);
-     AddWidget(path, "Enable Vsync", WIDGET_CVAR_CHECKBOX)
-         .CVar(CVAR_VSYNC_ENABLED)
-diff --git a/soh/soh/OTRGlobals.h b/soh/soh/OTRGlobals.h
-index 424105f8c..36a514ce9 100644
---- a/soh/soh/OTRGlobals.h
-+++ b/soh/soh/OTRGlobals.h
-@@ -37,7 +37,9 @@ extern std::unordered_map<std::string, ExtensionEntry> ExtensionCache;
- 
- const std::string appShortName = "soh";
- 
--#ifdef __WIIU__
-+#if defined(__PROSPERO__)
-+const uint32_t defaultImGuiScale = 2; // Large: 3x native pixels at 4K.
-+#elif defined(__WIIU__)
- const uint32_t defaultImGuiScale = 3;
- #else
- const uint32_t defaultImGuiScale = 1;
 diff --git a/soh/soh/SohGui/Menu.cpp b/soh/soh/SohGui/Menu.cpp
 index 0147d75ab..99cc2c8b0 100644
 --- a/soh/soh/SohGui/Menu.cpp
@@ -871,147 +1458,105 @@ index 0147d75ab..99cc2c8b0 100644
      if (!popout) {
          ImGui::PopStyleVar();
      }
-diff --git a/soh/soh/Enhancements/controls/PS5CameraProfile.h b/soh/soh/Enhancements/controls/PS5CameraProfile.h
-new file mode 100644
-index 000000000..3d5ec1a90
---- /dev/null
-+++ b/soh/soh/Enhancements/controls/PS5CameraProfile.h
-@@ -0,0 +1,138 @@
-+#pragma once
-+#include <stdexcept>
-+#include <spdlog/spdlog.h>
-+#include <libultraship/controller/controldeck/ControlDeck.h>
-+#include <ship/Context.h>
-+#include <ship/config/ConsoleVariable.h>
-+#include <ship/config/Config.h>
-+#include <ship/controller/controldevice/controller/Controller.h>
-+#include <ship/controller/controldevice/controller/mapping/sdl/SDLButtonToButtonMapping.h>
+diff --git a/soh/soh/SohGui/SohMenuSettings.cpp b/soh/soh/SohGui/SohMenuSettings.cpp
+index b806da560..1e67e8789 100644
+--- a/soh/soh/SohGui/SohMenuSettings.cpp
++++ b/soh/soh/SohGui/SohMenuSettings.cpp
+@@ -128,6 +128,10 @@ void SohMenu::AddMenuSettings() {
+     AddSidebarEntry("Settings", "General", 2);
+     WidgetPath path = { "Settings", "General", SECTION_COLUMN_1 };
+ 
++#ifdef __PROSPERO__
++    AddWidget(path, "Config folder: " + Ship::Context::GetAppDirectoryPath(), WIDGET_SEPARATOR_TEXT);
++#endif
 +
-+// Preserve port 0 only; other players' mappings can change while camera mode is on.
-+inline nlohmann::json SnapshotPS5CameraBindings(const nlohmann::json& controllers) {
-+    nlohmann::json snapshot = nlohmann::json::object();
-+    for (const auto& [group, value] : controllers.items()) {
-+        if (group == "Port1") snapshot[group] = value;
-+        else if (value.is_object()) {
-+            for (const auto& [id, mapping] : value.items()) {
-+                if (id.rfind("P0", 0) == 0) snapshot[group][id] = mapping;
-+            }
-+        }
+     // General - Settings
+     AddWidget(path, "Menu Settings", WIDGET_SEPARATOR_TEXT);
+     AddWidget(path, "Menu Theme", WIDGET_CVAR_COMBOBOX)
+@@ -252,7 +256,11 @@ void SohMenu::AddMenuSettings() {
+         .RaceDisable(false)
+         .Options(CheckboxOptions().Tooltip("Disable the geometry wobble and camera distortion inside Jabu."));
+     AddWidget(path, "EXPERIMENTAL", WIDGET_SEPARATOR_TEXT).Options(TextOptions().Color(Colors::Orange));
++#ifdef __PROSPERO__
++    AddWidget(path, "Menu Size", WIDGET_CVAR_COMBOBOX)
++#else
+     AddWidget(path, "ImGui Menu Scaling", WIDGET_CVAR_COMBOBOX)
++#endif
+         .CVar(CVAR_SETTING("ImGuiScale"))
+         .RaceDisable(false)
+         .Options(ComboboxOptions()
+@@ -356,7 +364,7 @@ void SohMenu::AddMenuSettings() {
+                 .IsPercentage()
+                 .Min(0.5f)
+                 .Max(2.0f));
+-#ifndef __WIIU__
++#if !defined(__WIIU__) && !defined(__PROSPERO__) // crashes the PS5 driver
+     AddWidget(path, "Anti-aliasing (MSAA)", WIDGET_CVAR_SLIDER_INT)
+         .CVar(CVAR_MSAA_VALUE)
+         .RaceDisable(false)
+@@ -372,6 +380,9 @@ void SohMenu::AddMenuSettings() {
+                 .Max(8)
+                 .DefaultValue(1));
+ #endif
++#ifdef __PROSPERO__
++    AddWidget(path, "Target frame rate: 60 FPS", WIDGET_SEPARATOR_TEXT);
++#else
+     auto fps = CVarGetInteger(CVAR_SETTING("InterpolationFPS"), 20);
+     const char* fpsFormat = fps == 20 ? "Original (%d)" : "%d";
+     AddWidget(path, "Current FPS", WIDGET_CVAR_SLIDER_INT)
+@@ -395,6 +406,7 @@ void SohMenu::AddMenuSettings() {
+         .CVar(CVAR_SETTING("MatchRefreshRate"))
+         .RaceDisable(false)
+         .Options(CheckboxOptions().Tooltip("Matches interpolation value to the refresh rate of your display."));
++#endif
+     AddWidget(path, "Renderer API (Needs reload)", WIDGET_VIDEO_BACKEND).RaceDisable(false);
+     AddWidget(path, "Enable Vsync", WIDGET_CVAR_CHECKBOX)
+         .CVar(CVAR_VSYNC_ENABLED)
+diff --git a/soh/soh/SohGui/SohModals.cpp b/soh/soh/SohGui/SohModals.cpp
+index 8cdd1a09b..83683986f 100644
+--- a/soh/soh/SohGui/SohModals.cpp
++++ b/soh/soh/SohGui/SohModals.cpp
+@@ -49,7 +49,9 @@ void SohModalWindow::DrawElement() {
+                                        ImGuiWindowFlags_NoSavedSettings)) {
+             ImGui::Text("%s", curModal.message_.c_str());
+             UIWidgets::PushStyleButton(THEME_COLOR);
+-            if (ImGui::Button(curModal.button1_.c_str())) {
++            // With a controller, the only button doesn't have to be selected first
++            if (ImGui::Button(curModal.button1_.c_str()) ||
++                (curModal.button2_ == "" && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown, false))) {
+                 if (curModal.button1callback_ != nullptr) {
+                     curModal.button1callback_();
+                 }
+diff --git a/soh/soh/frame_interpolation.cpp b/soh/soh/frame_interpolation.cpp
+index ae2ee0efd..6b5f783c9 100644
+--- a/soh/soh/frame_interpolation.cpp
++++ b/soh/soh/frame_interpolation.cpp
+@@ -110,6 +110,16 @@ typedef pair<const void*, int> label;
+ union Data {
+     Data() {
+     }
++#ifdef __PROSPERO__
++    // Every member is plain data; PS5 libc++ otherwise treats the copy as deleted.
++    Data(const Data& other) {
++        memcpy((void*)this, &other, sizeof(Data));
 +    }
-+    return snapshot;
-+}
-+
-+inline nlohmann::json RestorePS5CameraBindings(nlohmann::json controllers, const nlohmann::json& snapshot) {
-+    if (!snapshot.is_object() || !snapshot.contains("Port1") || !snapshot["Port1"].is_object()) {
-+        throw std::runtime_error("Camera binding backup is missing Port1");
++    Data& operator=(const Data& other) {
++        memcpy((void*)this, &other, sizeof(Data));
++        return *this;
 +    }
-+    for (auto& [group, value] : controllers.items()) {
-+        if (group != "Port1" && value.is_object()) {
-+            for (auto it = value.begin(); it != value.end();) {
-+                if (it.key().rfind("P0", 0) == 0) it = value.erase(it);
-+                else ++it;
-+            }
-+        }
-+    }
-+    controllers["Port1"] = snapshot["Port1"];
-+    for (const auto& [group, value] : snapshot.items()) {
-+        if (group != "Port1") {
-+            for (const auto& [id, mapping] : value.items()) controllers[group][id] = mapping;
-+        }
-+    }
-+    return controllers;
-+}
-+
-+inline void ApplyPS5CameraProfile() {
-+    auto context = Ship::Context::GetInstance();
-+    auto vars = context->GetConsoleVariables();
-+    const bool wanted = vars->GetInteger("gSettings.PS5CameraControls", 1) != 0;
-+    const bool applied = vars->GetInteger("gSettings.PS5CameraControlsApplied",
-+        vars->GetInteger("gSettings.PS5CameraProfileVersion", 0) >= 1 ? 1 : 0) != 0;
-+    if (wanted == applied) return;
-+    auto controller = context->GetControlDeck()->GetControllerByPort(0);
-+    if (controller->HasConfig()) controller->ReloadAllMappingsFromConfig();
-+    else {
-+        controller->AddDefaultMappings(Ship::PhysicalDeviceType::Keyboard);
-+        controller->AddDefaultMappings(Ship::PhysicalDeviceType::Mouse);
-+        controller->AddDefaultMappings(Ship::PhysicalDeviceType::SDLGamepad);
-+    }
-+    auto config = context->GetConfig();
-+    vars->Save();
-+    if (wanted) {
-+        const auto controllers = config->GetNestedJson()["CVars"]["gSettings"]["Controllers"];
-+        const std::string backup = SnapshotPS5CameraBindings(controllers).dump();
-+        vars->SetString("gSettings.PS5CameraBindingsBackup", backup.c_str());
-+        const struct {
-+            CONTROLLERBUTTONS_T cButton;
-+            CONTROLLERBUTTONS_T dButton;
-+            SDL_GameControllerButton physical;
-+        } directions[] = {
-+            {BTN_CUP, BTN_DUP, SDL_CONTROLLER_BUTTON_DPAD_UP},
-+            {BTN_CDOWN, BTN_DDOWN, SDL_CONTROLLER_BUTTON_DPAD_DOWN},
-+            {BTN_CLEFT, BTN_DLEFT, SDL_CONTROLLER_BUTTON_DPAD_LEFT},
-+            {BTN_CRIGHT, BTN_DRIGHT, SDL_CONTROLLER_BUTTON_DPAD_RIGHT},
-+        };
-+        for (const auto& direction : directions) {
-+            auto button = controller->GetButton(direction.cButton);
-+            for (const auto& [id, mapping] : button->GetAllButtonMappings()) {
-+                // IDs are emitted by SDLAxisDirectionToButtonMapping. Preserve
-+                // keyboard, mouse, face-button and trigger alternatives.
-+                if (id.find("-SDLA2-AD") != std::string::npos ||
-+                    id.find("-SDLA3-AD") != std::string::npos) {
-+                    button->ClearButtonMapping(mapping);
-+                }
-+            }
-+            auto mapping = std::make_shared<Ship::SDLButtonToButtonMapping>(0, direction.cButton, direction.physical);
-+            button->AddButtonMapping(mapping);
-+            mapping->SaveToConfig();
-+            button->SaveButtonMappingIdsToConfig();
-+    
-+            auto dpad = controller->GetButton(direction.dButton);
-+            const auto oldId = std::make_shared<Ship::SDLButtonToButtonMapping>(0, direction.dButton,
-+                                                                            direction.physical)->GetButtonMappingId();
-+            if (dpad->GetButtonMappingById(oldId)) dpad->ClearButtonMapping(oldId);
-+        }
-+        auto camera = controller->GetRightStick();
-+        camera->ClearAllMappingsForDeviceType(Ship::PhysicalDeviceType::SDLGamepad);
-+        camera->AddDefaultMappings(Ship::PhysicalDeviceType::SDLGamepad);
-+    } else {
-+        const std::string backup = vars->GetString("gSettings.PS5CameraBindingsBackup", "");
-+        if (!backup.empty()) {
-+            try {
-+                const auto controllers = config->GetNestedJson()["CVars"]["gSettings"]["Controllers"];
-+                config->SetBlock("CVars.gSettings.Controllers",
-+                    RestorePS5CameraBindings(controllers, nlohmann::json::parse(backup)));
-+                vars->Load();
-+                controller->ReloadAllMappingsFromConfig();
-+            } catch (const std::exception& error) {
-+                SPDLOG_ERROR("Cannot restore camera bindings: {}", error.what());
-+                vars->SetInteger("gSettings.PS5CameraControls", 1);
-+                vars->Save();
-+                return;
-+            }
-+        } else {
-+            // Upgrade an older camera build that had no reversible binding snapshot.
-+            const struct { CONTROLLERBUTTONS_T c, d; SDL_GameControllerButton physical; } directions[] = {
-+                {BTN_CUP, BTN_DUP, SDL_CONTROLLER_BUTTON_DPAD_UP},
-+                {BTN_CDOWN, BTN_DDOWN, SDL_CONTROLLER_BUTTON_DPAD_DOWN},
-+                {BTN_CLEFT, BTN_DLEFT, SDL_CONTROLLER_BUTTON_DPAD_LEFT},
-+                {BTN_CRIGHT, BTN_DRIGHT, SDL_CONTROLLER_BUTTON_DPAD_RIGHT},
-+            };
-+            for (const auto& direction : directions) {
-+                auto cButton = controller->GetButton(direction.c);
-+                auto id = std::make_shared<Ship::SDLButtonToButtonMapping>(0, direction.c,
-+                    direction.physical)->GetButtonMappingId();
-+                if (cButton->GetButtonMappingById(id)) cButton->ClearButtonMapping(id);
-+                cButton->AddDefaultMappings(Ship::PhysicalDeviceType::SDLGamepad);
-+                controller->GetButton(direction.d)->AddDefaultMappings(Ship::PhysicalDeviceType::SDLGamepad);
-+            }
-+            controller->GetRightStick()->ClearAllMappingsForDeviceType(Ship::PhysicalDeviceType::SDLGamepad);
-+        }
-+    }
-+    vars->SetInteger("gSettings.PS5CameraControls", wanted);
-+    vars->SetInteger("gSettings.PS5CameraControlsApplied", wanted);
-+    vars->SetInteger("gSettings.PS5CameraProfileVersion", wanted ? 1 : 0);
-+    vars->SetInteger("gSettings.FreeLook.Enabled", wanted);
-+    vars->Save();
-+}
++#endif
+ 
+     struct {
+         MtxF src;
+diff --git a/soh/src/buffers/heaps.c b/soh/src/buffers/heaps.c
+index de81705cb..93e4584ed 100644
+--- a/soh/src/buffers/heaps.c
++++ b/soh/src/buffers/heaps.c
+@@ -1,6 +1,6 @@
+ #include "z64.h"
+ #include <assert.h>
+-#if !defined(__APPLE__) && !defined(__OpenBSD__)
++#if !defined(__APPLE__) && !defined(__OpenBSD__) && !defined(__PROSPERO__)
+ #include <malloc.h>
+ #endif
+ #include <stdlib.h>

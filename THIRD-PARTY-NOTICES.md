@@ -7,6 +7,8 @@ licenses apply to the resulting binary.
 | Component | License | Source |
 | --- | --- | --- |
 | Ship of Harkinian (Shipwright) | see upstream repository | https://github.com/HarbourMasters/Shipwright |
+| ZAPDTR and OTRExporter | MIT | https://github.com/HarbourMasters/ZAPDTR, https://github.com/HarbourMasters/OTRExporter |
+| libpng | libpng-2.0 | https://github.com/pnggroup/libpng |
 | libultraship | MIT | https://github.com/kenix3/libultraship |
 | Dear ImGui | MIT | https://github.com/ocornut/imgui |
 | ps5-opengl (runtime, Mesa-based) | GPL-3.0-or-later | ps5-opengl SDK 0.3.0 |

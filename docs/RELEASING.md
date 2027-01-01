@@ -19,12 +19,11 @@ soh-ps5-<profile>-<version>-windows/     (or -linux/)
 └── CONSOLE-SETUP.md
 ```
 
-There is no macOS archive: macOS users take the Linux one and create `oot.o2r`
-with the official macOS build (see its readme for where it writes the file).
+There is no macOS archive: macOS users take the Linux one.
 
 `soh.o2r` is shipped because it is built with the port's `GenerateSohOtr` (`--norom`)
-target and contains no ROM data. Only `oot.o2r` is ROM-derived, and the PC build of
-Ship of Harkinian generates it:
+target and contains no ROM data. Only `oot.o2r` is ROM-derived. The game makes it on the
+console from `assets/oot.z64`. The PC build of Ship of Harkinian can still generate it:
 
 1. Download the official Ship of Harkinian **9.2.3** Windows build and extract it.
 2. `powershell -ExecutionPolicy Bypass -File tools\make-assets.ps1 -Rom <oot.z64> -SoH <soh-windows>`
@@ -115,14 +114,14 @@ It checks that every required file exists and is the right size, and that the
 headers and metadata are correct:
 
 - `eboot.bin`, `sce_module/libc.prx`
-- `assets/oot.o2r`, `assets/soh.o2r`, `assets/gamecontrollerdb.txt`
+- `assets/soh.o2r`, `assets/extractor.zip`, `assets/gamecontrollerdb.txt`
 - `sce_sys/param.json`, `icon0.png`, `pic0.dds`, `pic1.dds`
-- both `.o2r` archives open and pass a full integrity test (catches truncated copies)
+- all archives open and pass a full integrity test (catches truncated copies), also an
+  `assets/oot.o2r` if there is one
 - `param.json` `titleId`/`conceptId`/`contentId`/`titleName`
 - the removed `sce_sys/snd0.at9` and stray `perf.txt` are absent
 
-A release archive as shipped fails exactly one check, the missing `oot.o2r`; after
-`make-assets.ps1`/`make-assets.sh` it passes. `--self-test` builds a synthetic
+A release archive as shipped passes, with a warning that it needs the player's ROM. `--self-test` builds a synthetic
 title folder, exercises the full-install, update and mod-manifest cases (missing, truncated or mislabelled files, wrong
 IDs, invalid JSON, stray files) and confirms invalid folders and mismatched variants are rejected.
 

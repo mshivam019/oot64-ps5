@@ -1,7 +1,7 @@
 # HD textures and PlayStation prompts
 
 The PS5 sandbox can open known archive paths but cannot enumerate the mods folder.
-This port reads `mods/mods.txt`, one relative `.o2r` or `.otr` filename per line.
+This port finds a pack named `hd.o2r` by itself. For others it reads `mods/mods.txt`, one relative `.o2r` or `.otr` filename per line.
 Blank lines and lines beginning with `#` are ignored. Give each archive a unique
 filename stem, including archives in subdirectories.
 
@@ -13,45 +13,32 @@ filename stem, including archives in subdirectories.
    Choose **SoH O2R HD**, not the PNG pack, emulator packs or multipart 4K download.
 2. Extract `OoT_Reloaded_v11.0.0_HD.o2r` into your title's `assets/mods/` folder.
    The 626 MB download expands to about 3.8 GiB; leave enough space on the console.
-3. Generate the index on your PC:
+3. Restart the game. **Settings → Mod Menu → Enable HD textures / mods** is on by default.
 
-   ```sh
-   python3 tools/index-mods.py /path/to/PPSA99620/assets/mods
-   ```
+No `mods.txt` is needed for this pack: the game looks for `mods/hd.o2r` and
+`mods/OoT_Reloaded_v11.0.0_HD.o2r` by itself. Rename any other single pack to `hd.o2r`.
+Don't copy the compressed download; the PS5 version can't unpack it.
 
-4. Upload the archives and `mods.txt` to
-   `/mnt/ext1/etaHEN/games/PPSA99620/assets/mods/` and restart the title.
-5. Enable **Settings → Mod Menu → Enable Mods** (called **Enable HD textures / mods**
-in the updated PS5 source) in SoH. Its config setting is
-   `CVars.gSettings.AltAssets = 1`.
+## Several packs, or other names
 
-### FileZilla setup without the index helper
+List the files in `assets/mods/mods.txt`, or create it on your PC and upload it with them:
 
-Close the game. In FileZilla open your title's `assets/mods/` folder (create it if
-needed). Upload the extracted `.o2r` file there, then upload a plain UTF-8 text file
-named exactly `mods.txt` containing:
+```sh
+python3 tools/index-mods.py /path/to/PPSA99620/assets/mods
+```
+
+It is a plain UTF-8 text file, with names that match exactly, including capitalization:
 
 ```text
 OoT_Reloaded_v11.0.0_HD.o2r
+PS5_PlayStation_Prompts.o2r
 ```
 
-The filename must match the uploaded archive, including capitalization. Do not
-upload the compressed download or name the manifest `mods.txt.txt`. The resulting
-layout is:
-
-```text
-PPSA99620/assets/mods/
-  OoT_Reloaded_v11.0.0_HD.o2r
-  mods.txt
-```
-
-Restart SoH, open its port menu and enable **Settings → Mod Menu → Enable Mods** (called **Enable HD textures / mods**
-in the updated PS5 source) in the mods
-menu. For config editing, set `CVars.gSettings.AltAssets` to numeric `1` in the
+For config editing, set `CVars.gSettings.AltAssets` to numeric `1` in the
 active JSON as described in [SETTINGS.md](SETTINGS.md). This is separate from
 Options → the game's pause/save menu.
 
-If textures stay original, check the manifest and exact filenames first, then
+If textures stay original, check the exact filenames first, then
 alternate assets and the active config path. Also check for a stale
 `UserData/mods/mods.txt`: that manifest overrides `assets/mods/mods.txt`, and its
 entries resolve relative to `UserData/mods`, not `assets/mods`. Back up the stale

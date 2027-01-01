@@ -61,7 +61,7 @@ self_test() {
         python3 - "$d" "$TITLE_ID" "$CONCEPT_ID" "$CONTENT_ID" <<'PY'
 import json, os, sys, zipfile
 d, title, concept, content = sys.argv[1:5]
-for name, size in (("oot.o2r", 1_200_000), ("soh.o2r", 150_000)):
+for name, size in (("oot.o2r", 1_200_000), ("soh.o2r", 150_000), ("extractor.zip", 1_200_000)):
     with zipfile.ZipFile(os.path.join(d, "assets", name), "w", zipfile.ZIP_STORED) as z:
         z.writestr("blob", os.urandom(size))
 json.dump({"titleId": title, "conceptId": concept, "contentId": content,
@@ -94,7 +94,8 @@ PY
     expect 0 "valid folder passes" "$work/good"
     local c
     c=$(case_dir); rm "$c/eboot.bin"; expect 1 "missing eboot.bin" "$c"
-    c=$(case_dir); rm "$c/assets/oot.o2r"; expect 1 "missing oot.o2r" "$c"
+    c=$(case_dir); rm "$c/assets/oot.o2r"; expect 0 "oot.o2r is made on the console" "$c"
+    c=$(case_dir); rm "$c/assets/extractor.zip"; expect 1 "missing extractor.zip" "$c"
     c=$(case_dir); rm "$c/assets/soh.o2r"; expect 1 "missing soh.o2r" "$c"
     c=$(case_dir); head -c 1 "$work/good/eboot.bin" >"$c/eboot.bin"; expect 1 "1-byte eboot.bin" "$c"
     c=$(case_dir); printf 'XXXX' | dd of="$c/eboot.bin" conv=notrunc 2>/dev/null; expect 1 "wrong eboot.bin magic" "$c"
@@ -281,15 +282,21 @@ PY
 check_file eboot.bin 1000000 4f153d1d "eboot.bin"
 check_file sce_module/libc.prx 100000 5414f5ee "sce_module/libc.prx"
 if [ "$UPDATE" = 0 ]; then
-check_file assets/oot.o2r 1000000 504b0304 "assets/oot.o2r (release packages ship without it)"
+if [ -e "$DIR/assets/oot.o2r" ]; then
+    check_file assets/oot.o2r 1000000 504b0304
+    check_zip assets/oot.o2r
+else
+    WARN+=("no assets/oot.o2r: the game makes it from your ROM (assets/oot.z64) at the first start")
+fi
+check_file assets/extractor.zip 1000000 504b0304
 check_file assets/soh.o2r 100000 504b0304 "assets/soh.o2r"
 check_file assets/gamecontrollerdb.txt 1024 "" "assets/gamecontrollerdb.txt"
 check_file sce_sys/param.json 100 "" "sce_sys/param.json"
 check_file sce_sys/icon0.png 1024 89504e470d0a1a0a "sce_sys/icon0.png"
 check_file sce_sys/pic0.dds 1024 44445320 "sce_sys/pic0.dds"
 check_file sce_sys/pic1.dds 1024 44445320 "sce_sys/pic1.dds"
-check_zip assets/oot.o2r
 check_zip assets/soh.o2r
+check_zip assets/extractor.zip
 check_param
 
 else

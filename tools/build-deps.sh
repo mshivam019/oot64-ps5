@@ -25,7 +25,7 @@ build() {
         || { grep -m5 -A5 error "build-$name.log"; exit 1; }
 }
 
-for name in zlib libzip nlohmann_json tinyxml2 spdlog ogg vorbis opus opusfile; do
+for name in zlib libpng libzip nlohmann_json tinyxml2 spdlog ogg vorbis opus opusfile; do
     fetch "$name"
 done
 
@@ -38,6 +38,8 @@ cmake --build build-zlib --target zlibstatic >> build-zlib.log 2>&1
 cp build-zlib/libz.a "$DEPS_PREFIX/lib/"
 cp zlib/zlib.h build-zlib/zconf.h "$DEPS_PREFIX/include/"
 
+build libpng -DPNG_SHARED=OFF -DPNG_TESTS=OFF -DPNG_TOOLS=OFF -DPNG_HARDWARE_OPTIMIZATIONS=OFF \
+    -DZLIB_LIBRARY="$DEPS_PREFIX/lib/libz.a" -DZLIB_INCLUDE_DIR="$DEPS_PREFIX/include"
 build libzip -C "$REPO/ps5/cmake/libzip-cache.cmake" -DENABLE_BZIP2=OFF -DENABLE_LZMA=OFF \
     -DENABLE_ZSTD=OFF -DENABLE_OPENSSL=OFF -DENABLE_GNUTLS=OFF -DENABLE_MBEDTLS=OFF \
     -DENABLE_COMMONCRYPTO=OFF -DENABLE_WINDOWS_CRYPTO=OFF -DBUILD_TOOLS=OFF -DBUILD_REGRESS=OFF \

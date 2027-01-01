@@ -16,6 +16,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import zipfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -44,6 +45,15 @@ def replace_once(path, old, new):
     if text.count(old) != 1:
         raise SystemExit(f"template contract changed: {path}: {old!r}")
     path.write_text(text.replace(old, new))
+
+
+def write_extractor_zip(path):
+    """What the app needs to make oot.o2r from the player's ROM. It holds no game data."""
+    assets = SOURCE / "soh/assets"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+        for file in sorted(p for name in ("extractor", "xml") for p in (assets / name).rglob("*") if p.is_file()):
+            info = zipfile.ZipInfo(f"assets/{file.relative_to(assets).as_posix()}")
+            archive.writestr(info, file.read_bytes(), zipfile.ZIP_DEFLATED, 9)
 
 
 def soh_link_inputs():
@@ -132,7 +142,7 @@ def main():
     # Title metadata and launcher art.
     param = json.loads((GL_ROOT / "native-app/param.json").read_text())
     param.update(titleId=TITLE_ID, conceptId=TITLE_ID[4:], contentId=CONTENT_ID,
-                 downloadDataSize=1024, contentVersion="01.002.002")
+                 downloadDataSize=1024, contentVersion="01.003.000")
     language = param["localizedParameters"]["defaultLanguage"]
     param["localizedParameters"][language]["titleName"] = TITLE_NAME
     (out / "sce_sys/param.json").write_text(json.dumps(param, indent=2) + "\n")
@@ -143,9 +153,12 @@ def main():
 
     # Game data (read-only, /app0/assets on the console).
     if not args.without_game_assets:
-        for name in ("soh.o2r", "oot.o2r"):
-            shutil.copy2(SOURCE / name, out / "assets" / name)
+        shutil.copy2(SOURCE / "soh.o2r", out / "assets/soh.o2r")
+        # Only for private use; without it, the game makes its own from the player's ROM.
+        if (SOURCE / "oot.o2r").is_file():
+            shutil.copy2(SOURCE / "oot.o2r", out / "assets/oot.o2r")
     shutil.copy2(BUILD / "gamecontrollerdb.txt", out / "assets/gamecontrollerdb.txt")
+    write_extractor_zip(out / "assets/extractor.zip")
 
     replace_once(out / "tooling/native/sce_module_writer.cpp",
                  "write_u64(result.data, result.heap_size, std::numeric_limits<std::uint64_t>::max());",
@@ -197,7 +210,7 @@ def main():
         raise SystemExit("eboot still imports libScePosixForWebKit")
     app = out / "dist" / TITLE_ID
     if profile:
-        profile["game_assets_included"] = not args.without_game_assets
+        profile["game_assets_included"] = (app / "assets/oot.o2r").is_file()
         profile["executable_sha256"] = hashlib.sha256((app / "eboot.bin").read_bytes()).hexdigest()
         profile["controls_variant"] = ("camera-controls" if
             (SOURCE / "soh/soh/Enhancements/controls/PS5CameraProfile.h").is_file() else "stock")

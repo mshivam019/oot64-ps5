@@ -1,0 +1,68 @@
+diff --git a/OTRExporter/ExporterArchiveO2R.cpp b/OTRExporter/ExporterArchiveO2R.cpp
+index aca45e4..d667cc3 100644
+--- a/OTRExporter/ExporterArchiveO2R.cpp
++++ b/OTRExporter/ExporterArchiveO2R.cpp
+@@ -46,7 +46,28 @@ bool ExporterArchiveO2R::Unload() {
+         return false;
+     }
+ 
+-    return true;
++    return mContents == nullptr || WriteContents();
++}
++
++bool ExporterArchiveO2R::WriteContents() {
++    zip_stat_t info;
++    bool written = false;
++    if (zip_source_stat(mContents, &info) == 0 && zip_source_open(mContents) == 0) {
++        std::vector<char> data(info.size);
++        if (zip_source_read(mContents, data.data(), data.size()) == (zip_int64_t)data.size()) {
++            if (FILE* file = fopen(mPath.c_str(), "wb")) {
++                written = fwrite(data.data(), 1, data.size(), file) == data.size();
++                written = fclose(file) == 0 && written;
++            }
++        }
++        zip_source_close(mContents);
++    }
++    zip_source_free(mContents);
++    mContents = nullptr;
++    if (!written) {
++        SPDLOG_ERROR("Failed to write {}", mPath);
++    }
++    return written;
+ }
+ 
+ int ExporterArchiveO2R::CreateArchive([[maybe_unused]] size_t fileCapacity) {
+@@ -55,7 +76,19 @@ int ExporterArchiveO2R::CreateArchive([[maybe_unused]] size_t fileCapacity) {
+     
+     {
+         const std::lock_guard<std::mutex> lock(mMutex);
++#ifdef SOH_ROM_SETUP
++        zip_error_t error;
++        zip_error_init(&error);
++        mContents = zip_source_buffer_create(nullptr, 0, 0, &error);
++        zip = mContents != nullptr ? zip_open_from_source(mContents, ZIP_TRUNCATE, &error) : nullptr;
++        openErr = zip_error_code_zip(&error);
++        zip_error_fini(&error);
++        if (zip != nullptr) {
++            zip_source_keep(mContents); // closing the archive gives up the other reference
++        }
++#else
+         zip = zip_open(mPath.c_str(), ZIP_CREATE, &openErr);
++#endif
+     }
+     
+     if (zip == nullptr) {
+diff --git a/OTRExporter/ExporterArchiveO2R.h b/OTRExporter/ExporterArchiveO2R.h
+index 2ef57cc..13d5c52 100644
+--- a/OTRExporter/ExporterArchiveO2R.h
++++ b/OTRExporter/ExporterArchiveO2R.h
+@@ -19,6 +19,9 @@ class ExporterArchiveO2R : public ExporterArchive {
+     bool AddFile(const std::string& filePath, void* fileData, size_t fileSize) override;
+ 
+     zip_t* mZip;
++    // With SOH_ROM_SETUP, the archive is put together in memory, and written in one go at the end
++    zip_source_t* mContents = nullptr;
++    bool WriteContents();
+     bool Load(bool enableWriting) override;
+     bool Unload() override;
+ };

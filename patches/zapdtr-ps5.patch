@@ -1,0 +1,565 @@
+diff --git a/ZAPD/CrashHandler.cpp b/ZAPD/CrashHandler.cpp
+index 6c05733..67e6083 100644
+--- a/ZAPD/CrashHandler.cpp
++++ b/ZAPD/CrashHandler.cpp
+@@ -1,7 +1,7 @@
+ #include "CrashHandler.h"
+ #include "Utils/StringHelper.h"
+ 
+-#if __has_include(<unistd.h>)
++#if __has_include(<unistd.h>) && !defined(__PROSPERO__)
+ #define HAS_POSIX 1
+ #else
+ #define HAS_POSIX 0
+diff --git a/ZAPD/GameConfig.cpp b/ZAPD/GameConfig.cpp
+index e4c9208..ba5ab79 100644
+--- a/ZAPD/GameConfig.cpp
++++ b/ZAPD/GameConfig.cpp
+@@ -6,6 +6,7 @@
+ 
+ #include "Utils/Directory.h"
+ #include <Utils/DiskFile.h>
++#include "Utils/VirtualFiles.h"
+ #include "Utils/Path.h"
+ #include "ZFile.h"
+ #include "tinyxml2.h"
+@@ -26,7 +27,7 @@ GameConfig::~GameConfig()
+ void GameConfig::ReadTexturePool(const fs::path& texturePoolXmlPath)
+ {
+ 	tinyxml2::XMLDocument doc;
+-	tinyxml2::XMLError eResult = doc.LoadFile(texturePoolXmlPath.string().c_str());
++	tinyxml2::XMLError eResult = VirtualFiles::LoadXml(doc, texturePoolXmlPath);
+ 
+ 	if (eResult != tinyxml2::XML_SUCCESS)
+ 	{
+@@ -57,7 +58,7 @@ void GameConfig::ReadTexturePool(const fs::path& texturePoolXmlPath)
+ 
+ void GameConfig::GenSymbolMap(const fs::path& symbolMapPath)
+ {
+-	auto symbolLines = DiskFile::ReadAllLines(symbolMapPath);
++	auto symbolLines = VirtualFiles::ReadLines(symbolMapPath);
+ 
+ 	for (std::string& symbolLine : symbolLines)
+ 	{
+@@ -79,7 +80,7 @@ void GameConfig::ConfigFunc_ActorList(const tinyxml2::XMLElement& element)
+ {
+ 	std::string fileName = element.Attribute("File");
+ 	std::vector<std::string> lines =
+-		DiskFile::ReadAllLines(Path::GetDirectoryName(configFilePath) / fileName);
++		VirtualFiles::ReadLines(Path::GetDirectoryName(configFilePath) / fileName);
+ 
+ 	for (auto& line : lines)
+ 		actorList.emplace_back(std::move(line));
+@@ -89,7 +90,7 @@ void GameConfig::ConfigFunc_ObjectList(const tinyxml2::XMLElement& element)
+ {
+ 	std::string fileName = element.Attribute("File");
+ 	std::vector<std::string> lines =
+-		DiskFile::ReadAllLines(Path::GetDirectoryName(configFilePath) / fileName);
++		VirtualFiles::ReadLines(Path::GetDirectoryName(configFilePath) / fileName);
+ 
+ 	for (auto& line : lines)
+ 		objectList.emplace_back(std::move(line));
+@@ -99,7 +100,7 @@ void GameConfig::ConfigFunc_EntranceList(const tinyxml2::XMLElement& element)
+ {
+ 	std::string fileName = element.Attribute("File");
+ 	std::vector<std::string> lines =
+-		DiskFile::ReadAllLines(Path::GetDirectoryName(configFilePath) / fileName);
++		VirtualFiles::ReadLines(Path::GetDirectoryName(configFilePath) / fileName);
+ 
+ 	for (auto& line : lines)
+ 		entranceList.emplace_back(std::move(line));
+@@ -109,7 +110,7 @@ void GameConfig::ConfigFunc_specialEntranceList(const tinyxml2::XMLElement& elem
+ {
+ 	std::string fileName = element.Attribute("File");
+ 	std::vector<std::string> lines =
+-		DiskFile::ReadAllLines(Path::GetDirectoryName(configFilePath) / fileName);
++		VirtualFiles::ReadLines(Path::GetDirectoryName(configFilePath) / fileName);
+ 
+ 	for (auto& line : lines)
+ 		specialEntranceList.emplace_back(std::move(line));
+@@ -170,7 +171,7 @@ void GameConfig::ConfigFunc_EnumData(const tinyxml2::XMLElement& element)
+ 	std::string path = Path::GetDirectoryName(configFilePath).string();
+ 	path = path.append("/").append(element.Attribute("File"));
+ 	tinyxml2::XMLDocument doc;
+-	tinyxml2::XMLError eResult = doc.LoadFile(path.c_str());
++	tinyxml2::XMLError eResult = VirtualFiles::LoadXml(doc, path);
+ 
+ 	if (eResult != tinyxml2::XML_SUCCESS)
+ 	{
+@@ -274,7 +275,7 @@ void GameConfig::ReadConfigFile(const fs::path& argConfigFilePath)
+ 
+ 	configFilePath = argConfigFilePath.string();
+ 	tinyxml2::XMLDocument doc;
+-	tinyxml2::XMLError eResult = doc.LoadFile(configFilePath.c_str());
++	tinyxml2::XMLError eResult = VirtualFiles::LoadXml(doc, configFilePath);
+ 
+ 	if (eResult != tinyxml2::XML_SUCCESS)
+ 	{
+diff --git a/ZAPD/Main.cpp b/ZAPD/Main.cpp
+index c5f146e..feeb067 100644
+--- a/ZAPD/Main.cpp
++++ b/ZAPD/Main.cpp
+@@ -3,6 +3,7 @@
+ #include <Utils/DiskFile.h>
+ #include <Utils/Path.h>
+ #include <Utils/Directory.h>
++#include <Utils/VirtualFiles.h>
+ #include "WarningHandler.h"
+ 
+ // Linker Hacks Begin
+@@ -234,6 +235,11 @@ extern "C" int zapd_report(int argc, char* argv[], std::atomic<size_t>* extractC
+ 	return returnCode;
+ }
+ 
++void zapd_set_files(std::map<std::string, std::string> files)
++{
++	VirtualFiles::All() = std::move(files);
++}
++
+ extern "C" int zapd_main(int argc, char* argv[]) {
+ 	return zapd_report(argc, argv, nullptr, nullptr);
+ }
+@@ -242,7 +248,8 @@ int ExtractFunc(int workerID, int fileListSize, std::string fileListItem, ZFileM
+ {
+ 	bool parseSuccessful;
+ 
+-	printf("(%i / %i): %s\n", (workerID + 1), fileListSize, fileListItem.c_str());
++	if (!VirtualFiles::InUse())
++		printf("(%i / %i): %s\n", (workerID + 1), fileListSize, fileListItem.c_str());
+ 
+ 	for (auto& extFile : Globals::Instance->cfg.externalFiles)
+ 	{
+@@ -305,7 +312,7 @@ bool Parse(const fs::path& xmlFilePath, const fs::path& basePath, const fs::path
+            ZFileMode fileMode, int workerID)
+ {
+ 	tinyxml2::XMLDocument doc;
+-	tinyxml2::XMLError eResult = doc.LoadFile(xmlFilePath.string().c_str());
++	tinyxml2::XMLError eResult = VirtualFiles::LoadXml(doc, xmlFilePath);
+ 
+ 	if (eResult != tinyxml2::XML_SUCCESS)
+ 	{
+@@ -656,7 +663,7 @@ int HandleExtract(ZFileMode fileMode, ExporterSet* exporterSet, std::atomic<size
+ 			if (fileMode == ZFileMode::ExtractDirectory)
+ 			{
+ 				std::vector<std::string> fileList =
+-					Directory::ListFiles(Globals::Instance->inputPath.string());
++					VirtualFiles::ListFiles(Globals::Instance->inputPath);
+ 
+ 				const int num_threads = std::thread::hardware_concurrency();
+ 				ctpl::thread_pool pool(num_threads > 1 ? num_threads / 2 : 1);
+diff --git a/ZAPD/OtherStructs/SkinLimbStructs.h b/ZAPD/OtherStructs/SkinLimbStructs.h
+index 0bc35a2..f63bc89 100644
+--- a/ZAPD/OtherStructs/SkinLimbStructs.h
++++ b/ZAPD/OtherStructs/SkinLimbStructs.h
+@@ -29,13 +29,13 @@ public:
+ 	size_t GetRawDataSize() const override;
+ 
+ public:
+-	uint16_t index;
+-	int16_t s;
+-	int16_t t;
+-	int8_t normX;
+-	int8_t normY;
+-	int8_t normZ;
+-	uint8_t alpha;
++	uint16_t index = 0;
++	int16_t s = 0;
++	int16_t t = 0;
++	int8_t normX = 0;
++	int8_t normY = 0;
++	int8_t normZ = 0;
++	uint8_t alpha = 0;
+ };
+ 
+ class SkinTransformation : public ZResource
+@@ -53,11 +53,11 @@ public:
+ 	size_t GetRawDataSize() const override;
+ 
+ public:
+-	uint8_t limbIndex;
+-	int16_t x;
+-	int16_t y;
+-	int16_t z;
+-	uint8_t scale;
++	uint8_t limbIndex = 0;
++	int16_t x = 0;
++	int16_t y = 0;
++	int16_t z = 0;
++	uint8_t scale = 0;
+ };
+ 
+ class SkinLimbModif : public ZResource
+@@ -75,11 +75,11 @@ public:
+ 
+ 	size_t GetRawDataSize() const override;
+ 	
+-	uint16_t vtxCount;				// Number of vertices in this modif entry
+-	uint16_t transformCount;		// Length of limbTransformations
+-	uint16_t unk_4;					// 0 or 1, used as an index for limbTransformations
+-	segptr_t skinVertices;			// SkinVertex*
+-	segptr_t limbTransformations;	// SkinTransformation*
++	uint16_t vtxCount = 0;				// Number of vertices in this modif entry
++	uint16_t transformCount = 0;		// Length of limbTransformations
++	uint16_t unk_4 = 0;					// 0 or 1, used as an index for limbTransformations
++	segptr_t skinVertices = 0;			// SkinVertex*
++	segptr_t limbTransformations = 0;	// SkinTransformation*
+ 
+ 	std::vector<SkinVertex> skinVertices_arr;
+ 	std::vector<SkinTransformation> limbTransformations_arr;
+@@ -101,10 +101,10 @@ public:
+ 	size_t GetRawDataSize() const override;
+ 
+ public:
+-	uint16_t totalVtxCount;
+-	uint16_t limbModifCount;     // Length of limbModifications
+-	segptr_t limbModifications;  // SkinLimbModif*
+-	segptr_t dlist;              // Gfx*
++	uint16_t totalVtxCount = 0;
++	uint16_t limbModifCount = 0;     // Length of limbModifications
++	segptr_t limbModifications = 0;  // SkinLimbModif*
++	segptr_t dlist = 0;              // Gfx*
+ 
+ 	std::vector<SkinLimbModif> limbModifications_arr;
+ 	// ZDisplayList* unk_8_dlist = nullptr;
+diff --git a/ZAPD/Utils/VirtualFiles.h b/ZAPD/Utils/VirtualFiles.h
+new file mode 100644
+index 0000000..a66c294
+--- /dev/null
++++ b/ZAPD/Utils/VirtualFiles.h
+@@ -0,0 +1,66 @@
++#pragma once
++
++#include <filesystem>
++#include <map>
++#include <string>
++#include <vector>
++
++#include "Directory.h"
++#include "DiskFile.h"
++
++// Input files that are only held in memory: names as they'd be on disk, and their contents. Once there are any, text
++// and XML files are only looked for here, and no folder is read or created. For systems which don't let a program list
++// its own folders (PS5).
++// This isn't in DiskFile and Directory, because libultraship has classes with the same names, and only one of each is
++// linked.
++class VirtualFiles
++{
++public:
++	static std::map<std::string, std::string>& All()
++	{
++		static std::map<std::string, std::string> files;
++		return files;
++	}
++
++	static bool InUse() { return !All().empty(); }
++
++	static const std::string* Find(const std::filesystem::path& path)
++	{
++		const auto file = All().find(path.lexically_normal().generic_string());
++		return file == All().end() ? nullptr : &file->second;
++	}
++
++	static std::string ReadText(const std::filesystem::path& path)
++	{
++		const std::string* file = Find(path);
++		return file != nullptr ? *file : DiskFile::ReadAllText(path);
++	}
++
++	static std::vector<std::string> ReadLines(const std::filesystem::path& path)
++	{
++		return StringHelper::Split(ReadText(path), "\n");
++	}
++
++	static std::vector<std::string> ListFiles(const std::filesystem::path& folder)
++	{
++		if (!InUse())
++			return Directory::ListFiles(folder.string());
++
++		std::string start = folder.lexically_normal().generic_string();
++		if (!start.ends_with("/"))
++			start += "/";
++
++		std::vector<std::string> names;
++		for (auto file = All().lower_bound(start); file != All().end() && file->first.starts_with(start); ++file)
++			names.push_back(file->first);
++
++		return names;
++	}
++
++	// For tinyxml2::XMLDocument
++	template <typename Document> static auto LoadXml(Document& doc, const std::filesystem::path& path)
++	{
++		const std::string* file = Find(path);
++		return file != nullptr ? doc.Parse(file->data(), file->size()) : doc.LoadFile(path.string().c_str());
++	}
++};
+diff --git a/ZAPD/ZAudio.h b/ZAPD/ZAudio.h
+index 0c6c087..fe66048 100644
+--- a/ZAPD/ZAudio.h
++++ b/ZAPD/ZAudio.h
+@@ -5,35 +5,35 @@
+ 
+ struct AdsrEnvelope
+ {
+-	int16_t delay;
+-	int16_t arg;
++	int16_t delay = 0;
++	int16_t arg = 0;
+ };
+ 
+ struct AdpcmBook
+ {
+-	/* 0x00 */ int32_t order;
+-	/* 0x04 */ int32_t npredictors;
++	/* 0x00 */ int32_t order = 0;
++	/* 0x04 */ int32_t npredictors = 0;
+ 	/* 0x08 */ std::vector<int16_t> books;  // size 8 * order * npredictors. 8-byte aligned
+ };
+ 
+ struct AdpcmLoop
+ {
+-	/* 0x00 */ uint32_t start;
+-	/* 0x04 */ uint32_t end;
+-	/* 0x08 */ uint32_t count;
++	/* 0x00 */ uint32_t start = 0;
++	/* 0x04 */ uint32_t end = 0;
++	/* 0x08 */ uint32_t count = 0;
+ 	/* 0x10 */ std::vector<int16_t> states;
+ };
+ 
+ struct SampleEntry
+ {
+ 	std::string fileName;
+-	uint8_t bankId;
+-	uint32_t sampleDataOffset;
++	uint8_t bankId = 0;
++	uint32_t sampleDataOffset = 0;
+ 	uint32_t sampleLoopOffset = 0xFFFFFFFF;
+-	uint8_t codec;
+-	uint8_t medium;
+-	uint8_t unk_bit26;
+-	uint8_t unk_bit25;
++	uint8_t codec = 0;
++	uint8_t medium = 0;
++	uint8_t unk_bit26 = 0;
++	uint8_t unk_bit25 = 0;
+ 
+ 	std::vector<uint8_t> data;
+ 	AdpcmLoop loop;
+@@ -43,27 +43,27 @@ struct SampleEntry
+ struct SoundFontEntry
+ {
+ 	SampleEntry* sampleEntry = nullptr;
+-	float tuning;
++	float tuning = 0;
+ };
+ 
+ struct DrumEntry
+ {
+-	uint8_t releaseRate;
+-	uint8_t pan;
+-	uint8_t loaded;
+-	uint32_t offset;
+-	float tuning;
++	uint8_t releaseRate = 0;
++	uint8_t pan = 0;
++	uint8_t loaded = 0;
++	uint32_t offset = 0;
++	float tuning = 0;
+ 	std::vector<AdsrEnvelope*> env;
+ 	SampleEntry* sample = nullptr;
+ };
+ 
+ struct InstrumentEntry
+ {
+-	bool isValidInstrument;
+-	uint8_t loaded;
+-	uint8_t normalRangeLo;
+-	uint8_t normalRangeHi;
+-	uint8_t releaseRate;
++	bool isValidInstrument = false;
++	uint8_t loaded = 0;
++	uint8_t normalRangeLo = 0;
++	uint8_t normalRangeHi = 0;
++	uint8_t releaseRate = 0;
+ 	std::vector<AdsrEnvelope*> env;
+ 	SoundFontEntry* lowNotesSound = nullptr;
+ 	SoundFontEntry* normalNotesSound = nullptr;
+@@ -72,13 +72,13 @@ struct InstrumentEntry
+ 
+ struct AudioTableEntry
+ {
+-	uint32_t ptr;
+-	uint32_t size;
+-	uint8_t medium;
+-	uint8_t cachePolicy;
+-	uint16_t data1;
+-	uint16_t data2;
+-	uint16_t data3;
++	uint32_t ptr = 0;
++	uint32_t size = 0;
++	uint8_t medium = 0;
++	uint8_t cachePolicy = 0;
++	uint16_t data1 = 0;
++	uint16_t data2 = 0;
++	uint16_t data3 = 0;
+ 
+ 	std::vector<DrumEntry> drums;
+ 	std::vector<SoundFontEntry*> soundEffects;
+diff --git a/ZAPD/ZFile.cpp b/ZAPD/ZFile.cpp
+index 25bf5a0..2897543 100644
+--- a/ZAPD/ZFile.cpp
++++ b/ZAPD/ZFile.cpp
+@@ -14,6 +14,7 @@
+ #include "Utils/MemoryStream.h"
+ #include "Utils/Path.h"
+ #include "Utils/StringHelper.h"
++#include "Utils/VirtualFiles.h"
+ #include "WarningHandler.h"
+ #include "ZAnimation.h"
+ #include "ZArray.h"
+@@ -369,11 +370,14 @@ void ZFile::ExtractResources()
+ 	if (mode == ZFileMode::ExternalFile)
+ 		return;
+ 
+-	if (!Directory::Exists(outputPath))
+-		Directory::CreateDirectory(outputPath.string());
++	if (!VirtualFiles::InUse())
++	{
++		if (!Directory::Exists(outputPath))
++			Directory::CreateDirectory(outputPath.string());
+ 
+-	if (!Directory::Exists(GetSourceOutputFolderPath()))
+-		Directory::CreateDirectory(GetSourceOutputFolderPath().string());
++		if (!Directory::Exists(GetSourceOutputFolderPath()))
++			Directory::CreateDirectory(GetSourceOutputFolderPath().string());
++	}
+ 
+ 	for (size_t i = 0; i < resources.size(); i++)
+ 		resources[i]->ParseRawDataLate();
+diff --git a/ZAPD/ZRom.cpp b/ZAPD/ZRom.cpp
+index ae5343b..3a9b0d4 100644
+--- a/ZAPD/ZRom.cpp
++++ b/ZAPD/ZRom.cpp
+@@ -2,6 +2,7 @@
+ #include "Utils/BitConverter.h"
+ #include <Utils/DiskFile.h>
+ #include "Utils/Directory.h"
++#include "Utils/VirtualFiles.h"
+ #include "yaz0/yaz0.h"
+ 
+ #ifdef __linux__
+@@ -223,7 +224,7 @@ ZRom::ZRom(std::string romPath)
+ 	}
+ 
+ 	auto path = StringHelper::Sprintf("%s/%s", Globals::Instance->fileListPath.string().c_str(), version.listPath.c_str());
+-	auto txt = DiskFile::ReadAllText(path);
++	auto txt = VirtualFiles::ReadText(path);
+ 	std::vector<std::string> lines = StringHelper::Split(txt, "\n");
+ 
+     std::vector<uint8_t> decompressedData(1);
+diff --git a/ZAPD/ZRoom/Commands/SetMesh.h b/ZAPD/ZRoom/Commands/SetMesh.h
+index c0f15da..30a4f57 100644
+--- a/ZAPD/ZRoom/Commands/SetMesh.h
++++ b/ZAPD/ZRoom/Commands/SetMesh.h
+@@ -10,10 +10,10 @@ class RoomShapeDListsEntry : public ZResource
+ public:
+ 	ZRoom* zRoom;
+ 
+-	uint8_t polyType;
++	uint8_t polyType = 0;
+ 
+-	int16_t x, y, z;  // polyType == 2
+-	int16_t unk_06;   // polyType == 2
++	int16_t x = 0, y = 0, z = 0;  // polyType == 2
++	int16_t unk_06 = 0;   // polyType == 2
+ 
+ 	segptr_t opa = 0;  // Gfx*
+ 	segptr_t xlu = 0;  // Gfx*
+@@ -44,21 +44,21 @@ protected:
+ class RoomShapeImageMultiBgEntry : public ZResource
+ {
+ public:
+-	uint16_t unk_00;
+-	uint8_t id;
+-	segptr_t source;
+-	uint32_t unk_0C;
+-	uint32_t tlut;
+-	uint16_t width;
+-	uint16_t height;
+-	uint8_t fmt;
+-	uint8_t siz;
+-	uint16_t mode0;
+-	uint16_t tlutCount;
++	uint16_t unk_00 = 0;
++	uint8_t id = 0;
++	segptr_t source = 0;
++	uint32_t unk_0C = 0;
++	uint32_t tlut = 0;
++	uint16_t width = 0;
++	uint16_t height = 0;
++	uint8_t fmt = 0;
++	uint8_t siz = 0;
++	uint16_t mode0 = 0;
++	uint16_t tlutCount = 0;
+ 
+ 	ZBackground* sourceBackground;
+ 
+-	bool isSubStruct;
++	bool isSubStruct = false;
+ 
+ 	RoomShapeImageMultiBgEntry(ZFile* nParent);
+ 	RoomShapeImageMultiBgEntry(bool nIsSubStruct, const std::string& prefix, uint32_t nRawDataIndex,
+@@ -80,7 +80,7 @@ protected:
+ class PolygonTypeBase : public ZResource
+ {
+ public:
+-	uint8_t type;
++	uint8_t type = 0;
+ 	std::vector<RoomShapeDListsEntry> polyDLists;
+ 
+ 	PolygonTypeBase(ZFile* nParent, uint32_t nRawDataIndex, ZRoom* nRoom);
+@@ -97,15 +97,15 @@ protected:
+ class PolygonType1 : public PolygonTypeBase
+ {
+ public:
+-	uint8_t format;
+-	segptr_t dlist;
++	uint8_t format = 0;
++	segptr_t dlist = 0;
+ 
+ 	// single
+ 	RoomShapeImageMultiBgEntry single;
+ 
+ 	// multi
+-	uint8_t count;
+-	segptr_t list;  // RoomShapeImageMultiBgEntry*
++	uint8_t count = 0;
++	segptr_t list = 0;  // RoomShapeImageMultiBgEntry*
+ 	std::vector<RoomShapeImageMultiBgEntry> multiList;
+ 
+ 	PolygonType1(ZFile* nParent, uint32_t nRawDataIndex, ZRoom* nRoom);
+@@ -123,9 +123,9 @@ public:
+ class RoomShapeCullable : public PolygonTypeBase
+ {
+ public:
+-	uint8_t num;
+-	segptr_t start;
+-	segptr_t end;
++	uint8_t num = 0;
++	segptr_t start = 0;
++	segptr_t end = 0;
+ 
+ 	RoomShapeCullable(ZFile* nParent, uint32_t nRawDataIndex, ZRoom* nRoom);
+ 
+@@ -141,8 +141,8 @@ public:
+ class SetMesh : public ZRoomCommand
+ {
+ public:
+-	uint8_t data;
+-	uint8_t meshHeaderType;
++	uint8_t data = 0;
++	uint8_t meshHeaderType = 0;
+ 	std::shared_ptr<PolygonTypeBase> polyType;
+ 
+ 	SetMesh(ZFile* nParent);

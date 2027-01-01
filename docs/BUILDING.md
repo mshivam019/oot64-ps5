@@ -85,7 +85,8 @@ tools/generate-assets.sh /path/to/oot.z64
 
 `generate-assets.sh` builds SoH for the host and extracts `oot.o2r` and `soh.o2r` into the
 Shipwright checkout. It keeps a local copy of the supplied ROM at
-`OTRExporter/oot.z64`, where the pinned extractor searches for ROMs. Use a fresh
+`OTRExporter/oot.z64`, where the pinned extractor searches for ROMs. Only `soh.o2r` is
+part of a release; the console makes `oot.o2r` itself. Use a fresh
 source tree for `fetch-soh.sh`; it checks out pins and applies patches once.
 
 ## 4. Build and package
@@ -98,6 +99,13 @@ This configures SoH with `ps5/cmake/ps5-soh.cmake` and patches the fetched ImGui
 It builds the executable's object/archive dependencies with `tools/compile-soh.py`
 and links them into a native title with `tools/pack-soh.py`. Compilation errors stop
 the build. CMake's own unsupported final executable link is skipped.
+
+SoH's converter (ZAPD and OTRExporter) is part of the executable, switched on by the
+CMake option `SOH_ROM_SETUP`. The packager puts its XML files into `assets/extractor.zip`,
+because the sandbox can open files but can't list folders. ZAPD reads them from memory
+(`ZAPD/Utils/VirtualFiles.h`), and the archive is written in one go. `soh/Extractor/RomSetup.cpp`
+finds the ROM and runs the conversion. A Linux build with `-DSOH_ROM_SETUP=ON` runs the
+same code: put `soh.o2r`, `extractor.zip` and `oot.z64` next to `soh.elf`.
 
 Output: `$PS5SDK_ROOT/build/soh-pkg/dist/PPSA99620`.
 

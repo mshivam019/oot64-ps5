@@ -191,25 +191,19 @@ write_install() {
         echo
         echo "Contents"
         echo "  output/$TITLE_ID/   the title; copy this one folder to the console"
-        echo "  tools/               asset helper (and install helper on Windows)"
+        echo "  tools/               optional helpers"
         echo "  CONSOLE-SETUP.md     console requirements and tested payloads"
         echo
         echo "Start with INSTALL.md: storage choice, USB/offline copying, Wi-Fi FTP and separate preparation/transfer."
         echo "M.2, Ethernet and PS5 Upload are optional."
         echo "What you need (no compiling)"
         echo "  - your own legally dumped Ocarina of Time ROM"
-        echo "  - the official Ship of Harkinian 9.2.3 build for this platform (to create oot.o2r)"
         echo "  - a homebrew-capable console with native folder-title support and a file-copy method;"
         echo "    see CONSOLE-SETUP.md"
         echo
         if [ "$WITH_ASSETS" = 0 ]; then
             echo "Quick start"
-            echo "1. Create oot.o2r from your ROM; it is written to output/$TITLE_ID/assets/."
-            if [ "$platform" = windows ]; then
-                echo "     powershell -ExecutionPolicy Bypass -File tools\\make-assets.ps1 -Rom <oot.z64> -SoH <soh-windows folder>"
-            else
-                echo "     ./tools/make-assets.sh --rom <oot.z64> --soh <soh.appimage>"
-            fi
+            echo "1. Copy your ROM to output/$TITLE_ID/assets/oot.z64. The game converts it at the first start."
         else
             echo "Quick start"
             echo "1. Game assets (oot.o2r, soh.o2r) are already included. Do not redistribute this"
@@ -226,7 +220,7 @@ write_install() {
         echo
         echo "3. Launch \"Ship of Harkinian\". See SETTINGS.md for menu, language and FPS setup."
         echo
-        echo "For HD textures, read MODS.md; index-mods.py is included in tools/."
+        echo "For HD textures, copy the pack to assets/mods/hd.o2r, or read MODS.md."
         echo "For language and the active config path, read SETTINGS.md."
         echo
         echo "The source repository and its docs/ folder have the full build guide."

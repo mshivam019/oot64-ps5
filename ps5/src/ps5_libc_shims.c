@@ -473,15 +473,6 @@ char* strcasestr(const char* haystack, const char* needle) {
     return NULL;
 }
 
-// SoH's in-game ROM extractor never runs on PS5 (pre-built .o2r files are shipped).
-int zapd_report(int argc, char** argv, void* extractCount, void* totalExtract) {
-    (void)argc;
-    (void)argv;
-    (void)extractCount;
-    (void)totalExtract;
-    return 0;
-}
-
 // Fortified memset used by newer compiler-rt emulated TLS implementations.
 void* __memset_chk(void* dst, int value, size_t count, size_t capacity) {
     if (count > capacity) abort();

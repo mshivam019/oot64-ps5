@@ -22,6 +22,7 @@
   },
   "dependencies": {
     "zlib": ["https://github.com/madler/zlib.git", "v1.3.1"],
+    "libpng": ["https://github.com/pnggroup/libpng.git", "v1.6.44"],
     "libzip": ["https://github.com/nih-at/libzip.git", "v1.10.1"],
     "nlohmann_json": ["https://github.com/nlohmann/json.git", "v3.11.3"],
     "tinyxml2": ["https://github.com/leethomason/tinyxml2.git", "10.0.0"],

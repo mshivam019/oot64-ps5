@@ -375,7 +375,7 @@ index 73a29336..c7a12d02 100644
  }
  
 diff --git a/src/ship/Context.cpp b/src/ship/Context.cpp
-index 88ab1826..a4f712bd 100644
+index 88ab1826..e22e4ced 100644
 --- a/src/ship/Context.cpp
 +++ b/src/ship/Context.cpp
 @@ -17,6 +17,11 @@
@@ -421,11 +421,15 @@ index 88ab1826..a4f712bd 100644
  #if defined(__ANDROID__)
      const char* externaldir = SDL_AndroidGetExternalStoragePath();
      if (externaldir != NULL) {
-@@ -520,6 +542,10 @@ std::string Context::LocateFileAcrossAppDirs(const std::string path, std::string
+@@ -520,6 +542,14 @@ std::string Context::LocateFileAcrossAppDirs(const std::string path, std::string
      if (std::filesystem::exists(fpath)) {
          return fpath;
      }
 +#ifdef __PROSPERO__
++    // Game archives made from the player's ROM are here, because updating the app can empty its own folder
++    if (std::filesystem::exists("/download0/" + path)) {
++        return "/download0/" + path;
++    }
 +    // The title's working directory is not accessible; report the install path instead.
 +    return fpath;
 +#endif

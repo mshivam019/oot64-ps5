@@ -26,7 +26,9 @@ It contains **no game data**. You need your own legally dumped Ocarina of Time R
 - Draws are batched on the GPU.
 - Saves and configuration are stored in the title's data folder ([where to find them](docs/SETTINGS.md#find-and-back-up-your-saves)).
 - SDL audio works.
-- HD texture archives load through an explicit manifest; optional PlayStation prompts
+- Your own ROM is converted on the console at the first start (new in v1.3.0, tested on a
+  PC only). See [Install](INSTALL.md).
+- An HD texture pack named `hd.o2r` loads by itself, others through a manifest; optional PlayStation prompts
   match the default bindings (see [Mods](docs/MODS.md)).
 - `p120` builds request 120 Hz only when the display reports support and otherwise keep
   60 Hz. 120 Hz output itself and full-game performance coverage remain unverified.
@@ -42,7 +44,7 @@ Payload Manager. See the exact tested versions in [Console setup](docs/CONSOLE-S
 
 - Homebrew-capable PS5 with compatible native folder-title support and a file-copy method (USB/file manager or FTP).
 - About 200 MB of free space for the base game; about 4 GiB extra for OoT Reloaded HD.
-- Your own Ocarina of Time ROM, converted into `oot.o2r` (see [Building](docs/BUILDING.md)).
+- Your own Ocarina of Time ROM (`.z64`, `.n64` or `.v64`).
 - To build: Linux or WSL2 (Ubuntu 24.04), clang 18, CMake, Ninja, Python 3, the PS5 payload
   SDK, ps5-native-app-boilerplate and the ps5-opengl SDK 0.3.0.
 
@@ -50,9 +52,9 @@ Payload Manager. See the exact tested versions in [Console setup](docs/CONSOLE-S
 
 1. Install `PPSA99620.zip` from the release/ProsperoStore, or unpack the complete
    precompiled app folder for manual copying. No PS5 compilation is needed.
-2. Let [desktop Ship of Harkinian 9.2.3](https://github.com/HarbourMasters/Shipwright/releases/tag/9.2.3) extract your supported ROM; close it and copy `oot.o2r`.
-3. With the PS5 game closed, put `oot.o2r` in the installed title's `assets/`
-   folder. Use USB plus your console file manager, Wi-Fi FTP, Ethernet FTP or
+2. Name your own ROM `oot.z64`.
+3. With the PS5 game closed, put it in the installed title's `assets/`
+   folder. The game converts it at the first start. Use USB plus your console file manager, Wi-Fi FTP, Ethernet FTP or
    your preferred copy method. Choose your loader's location; M.2 is optional.
 4. For a new manual installation, refresh/mount/register the whole title folder
    with your existing loader. Start the home-screen tile.
@@ -93,9 +95,9 @@ To change game text, open **Settings → General → Language**:
 
 - **English:** select English (`Languages = 0`). The recorded gameplay tests used
   **Ocarina of Time US/NTSC v1.2**, extracted with SoH 9.2.3.
-- **German:** extract `oot.o2r` from your own supported European/PAL ROM using
-  official SoH 9.2.3. Confirm German is available on PC, back up the PS5's old
-  archive, close the title and replace `assets/oot.o2r`. Then select German
+- **German:** close the title and put your own supported European/PAL ROM at
+  `assets/oot.z64`. Remove an `assets/oot.o2r` made on a PC, because it is used
+  first. Start the game, which converts the ROM, then select German
   (`Languages = 1`). German gameplay on this PS5 build remains unverified.
 - **Spanish:** this version has no native Spanish language slot; a compatible
   translation mod would be needed.
@@ -121,11 +123,9 @@ rate still depends on rendering load.
 
 1. Download the **SoH O2R HD** pack described in [the HD texture guide](docs/MODS.md),
    and extract its `.o2r` archive.
-2. Upload the archive to `PPSA99620/assets/mods/` together with **`mods.txt`** listing
-   its exact filename. The guide includes a manual FileZilla example and an index
-   helper. Copying only the compressed download or archive is insufficient.
-3. Restart the title, then enable **Settings → Mod Menu → Enable Mods**, called
-   **Enable HD textures / mods** in the updated source.
+2. Copy the archive to `PPSA99620/assets/mods/`. This pack is found by itself, and so is
+   any other one named `hd.o2r`.
+3. Restart the title. **Settings → Mod Menu → Enable HD textures / mods** is on by default.
 
 [The guide](docs/MODS.md) also covers stale manifests, mod priority and optional
 PlayStation prompts. Preserve your game archives, configuration and saves when
@@ -147,7 +147,7 @@ Title folder on the console:
 ```
 PPSA99620/
 ├── eboot.bin
-├── assets/       soh.o2r, oot.o2r, gamecontrollerdb.txt
+├── assets/       soh.o2r, extractor.zip, gamecontrollerdb.txt, your oot.z64
 ├── sce_module/   runtime modules
 ├── sce_sys/      param.json, icon and backgrounds
 └── UserData/     created at first launch
